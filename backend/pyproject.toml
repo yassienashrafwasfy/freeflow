@@ -31,6 +31,8 @@ dev = [
   "pre-commit>=3.7",
   "moto[s3]>=5",
   "boto3-stubs[s3]>=1.34",
+  "pytest-bdd>=9.0.1",
+  "pytest-xdist>=3.8.0",
 ]
 
 [build-system]
@@ -63,11 +65,23 @@ strict = true
 plugins = ["pydantic.mypy"]
 mypy_path = "src"
 
+[[tool.mypy.overrides]]
+module = ["asyncpg"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--cov=freeflow --cov-report=term-missing --cov-fail-under=90"
+addopts = "--cov=freeflow --cov-report=term-missing --cov-fail-under=98"
+markers = [
+  "auth: authentication scenarios",
+  "projects: project and class management scenarios",
+  "images: image upload scenarios",
+  "labeling: manual labeling scenarios",
+  "privacy: per-user isolation scenarios",
+  "export: COCO/YOLO/VOC export scenarios",
+]
 
 [tool.coverage.run]
 branch = true
@@ -77,4 +91,4 @@ source = ["freeflow"]
 [tool.mutmut]
 paths_to_mutate = ["src/freeflow/"]
 tests_dir = ["tests/"]
-pytest_add_cli_args = ["--no-cov", "-p", "no:cacheprovider"]
+pytest_add_cli_args = ["--no-cov", "-p", "no:cacheprovider", "-p", "no:xdist", "--ignore=tests/bdd"]

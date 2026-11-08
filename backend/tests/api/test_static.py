@@ -6,14 +6,13 @@ import pytest
 from freeflow.config import Settings
 from freeflow.main import create_app
 from freeflow.storage import MemoryStorage
-from tests.conftest import TEST_DB
 
 
 @pytest.fixture
-async def static_client(tmp_path: Path) -> httpx.AsyncClient:  # type: ignore[misc]
+async def static_client(tmp_path: Path, db_url: str) -> httpx.AsyncClient:  # type: ignore[misc]
     (tmp_path / "index.html").write_text("<h1>spa</h1>")
     settings = Settings(
-        database_url=TEST_DB,
+        database_url=db_url,
         jwt_secret="test-secret-test-secret-test-secret",
         static_dir=str(tmp_path),
     )

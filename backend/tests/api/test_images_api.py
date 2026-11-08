@@ -116,28 +116,21 @@ async def test_invalid_annotations_rejected(
 
 
 async def test_images_private_per_user(
-    client: httpx.AsyncClient, auth: dict[str, str]
+    client: httpx.AsyncClient, auth: dict[str, str], other_auth: dict[str, str]
 ) -> None:
     pid, _ = await setup_project(client, auth)
     img = (await upload(client, auth, pid))[0]
-    await client.post(
-        "/api/auth/register", json={"email": "o@t.co", "password": "pw-12345678"}
-    )
-    tok = (
-        await client.post(
-            "/api/auth/login", json={"email": "o@t.co", "password": "pw-12345678"}
+    assert (
+        await client.get(f"/api/images/{img['id']}/content", headers=other_auth)
+    ).status_code == 404
+    assert (
+        await client.get(f"/api/images/{img['id']}/annotations", headers=other_auth)
+    ).status_code == 404
+    assert (
+        await client.put(
+            f"/api/images/{img['id']}/annotations", json=[], headers=other_auth
         )
-    ).json()["access_token"]
-    other = {"Authorization": f"Bearer {tok}"}
-    assert (
-        await client.get(f"/api/images/{img['id']}/content", headers=other)
     ).status_code == 404
     assert (
-        await client.get(f"/api/images/{img['id']}/annotations", headers=other)
-    ).status_code == 404
-    assert (
-        await client.put(f"/api/images/{img['id']}/annotations", json=[], headers=other)
-    ).status_code == 404
-    assert (
-        await client.get(f"/api/projects/{pid}/images", headers=other)
+        await client.get(f"/api/projects/{pid}/images", headers=other_auth)
     ).status_code == 404

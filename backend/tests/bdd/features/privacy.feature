@@ -1,0 +1,28 @@
+@privacy
+Feature: Per-user privacy
+  Users only ever see their own data; foreign resources look nonexistent.
+
+  Background:
+    Given a registered user "eve@x.co"
+    And I am logged in as "ann@x.co"
+    And I have a project "Secret"
+    And the project has the classes "cat"
+    And the project has an image "a.png" of 200x100
+
+  Scenario: Other users do not see my projects
+    Then "eve@x.co" sees no projects
+    And "ann@x.co" sees 1 project
+
+  Scenario Outline: Other users cannot touch my resources
+    When "eve@x.co" tries to <action>
+    Then the response status is 404
+
+    Examples:
+      | action                       |
+      | list the project's classes   |
+      | list the project's images    |
+      | download the image           |
+      | read the annotations         |
+      | overwrite the annotations    |
+      | export the project           |
+      | add a class                  |

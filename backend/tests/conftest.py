@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import io
-from collections.abc import AsyncIterator, Callable
+import os
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
+import asyncpg
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -14,14 +17,44 @@ from freeflow.config import Settings
 from freeflow.main import create_app
 from freeflow.storage import MemoryStorage
 
-TEST_DB = "postgresql+asyncpg://freeflow:freeflow@localhost:5433/freeflow"
+PG_HOST = "localhost:5433"
+ADMIN_DB = "freeflow"
+TEST_DB = f"postgresql+asyncpg://freeflow:freeflow@{PG_HOST}/{ADMIN_DB}"
+TEST_SECRET = "test-secret-test-secret-test-secret"
+PASSWORD = "pw-12345678"
+
+
+async def _ensure_database(name: str) -> None:
+    conn = await asyncpg.connect(f"postgresql://freeflow:freeflow@{PG_HOST}/{ADMIN_DB}")
+    try:
+        exists = await conn.fetchval("SELECT 1 FROM pg_database WHERE datname=$1", name)
+        if not exists:
+            await conn.execute(f'CREATE DATABASE "{name}"')
+    finally:
+        await conn.close()
+
+
+@pytest.fixture(scope="session")
+def db_url() -> str:
+    """Database URL private to this xdist worker.
+
+    Without xdist (``master``) the shared default database is used, so mutmut
+    and plain ``pytest`` keep working. Workers (``gw0``...) get their own
+    ``freeflow_test_<worker>`` database, created on demand.
+    """
+    # Same signal the xdist ``worker_id`` fixture reads, but it also works when
+    # the plugin is disabled (``-p no:xdist``, as under mutmut).
+    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
+    if worker_id == "master":
+        return TEST_DB
+    name = f"freeflow_test_{worker_id}"
+    asyncio.run(_ensure_database(name))
+    return TEST_DB.rsplit("/", 1)[0] + "/" + name
 
 
 @pytest.fixture
-async def app() -> AsyncIterator[FastAPI]:
-    settings = Settings(
-        database_url=TEST_DB, jwt_secret="test-secret-test-secret-test-secret"
-    )
+async def app(db_url: str) -> AsyncIterator[FastAPI]:
+    settings = Settings(database_url=db_url, jwt_secret=TEST_SECRET)
     app = create_app(settings, MemoryStorage())
     async with app.router.lifespan_context(app):
         await app.state.db.reset()
@@ -61,18 +94,39 @@ def count_sql(app: FastAPI) -> Callable[[], QueryCounter]:
     return lambda: QueryCounter(app.state.db.engine.sync_engine)
 
 
+MakeUser = Callable[[str], Awaitable[dict[str, str]]]
+
+
 @pytest.fixture
-async def auth(client: httpx.AsyncClient) -> dict[str, str]:
-    await client.post(
-        "/api/auth/register", json={"email": "a@b.co", "password": "pw-12345678"}
-    )
-    r = await client.post(
-        "/api/auth/login", json={"email": "a@b.co", "password": "pw-12345678"}
-    )
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+def make_user(client: httpx.AsyncClient) -> MakeUser:
+    """Register + log in ``email``; return its Authorization headers."""
+
+    async def _make(email: str = "a@b.co") -> dict[str, str]:
+        await client.post(
+            "/api/auth/register", json={"email": email, "password": PASSWORD}
+        )
+        r = await client.post(
+            "/api/auth/login", json={"email": email, "password": PASSWORD}
+        )
+        return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+    return _make
+
+
+@pytest.fixture
+async def auth(make_user: MakeUser) -> dict[str, str]:
+    return await make_user("a@b.co")
+
+
+@pytest.fixture
+async def other_auth(make_user: MakeUser) -> dict[str, str]:
+    return await make_user("o@t.co")
 
 
 def png_bytes(width: int = 200, height: int = 100) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", (width, height), "white").save(buf, format="PNG")
     return buf.getvalue()
+
+
+pytest_plugins = ["tests.bdd.steps"]

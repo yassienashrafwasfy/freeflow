@@ -19,21 +19,12 @@ async def test_create_and_list_projects(
 
 
 async def test_projects_are_private_per_user(
-    client: httpx.AsyncClient, auth: dict[str, str]
+    client: httpx.AsyncClient, auth: dict[str, str], other_auth: dict[str, str]
 ) -> None:
     pid = await make_project(client, auth)
-    await client.post(
-        "/api/auth/register", json={"email": "o@t.co", "password": "pw-12345678"}
-    )
-    tok = (
-        await client.post(
-            "/api/auth/login", json={"email": "o@t.co", "password": "pw-12345678"}
-        )
-    ).json()["access_token"]
-    other = {"Authorization": f"Bearer {tok}"}
-    assert (await client.get("/api/projects", headers=other)).json() == []
+    assert (await client.get("/api/projects", headers=other_auth)).json() == []
     assert (
-        await client.get(f"/api/projects/{pid}/classes", headers=other)
+        await client.get(f"/api/projects/{pid}/classes", headers=other_auth)
     ).status_code == 404
 
 
