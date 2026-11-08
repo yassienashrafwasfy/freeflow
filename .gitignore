@@ -8,3 +8,6 @@ mutants/
 node_modules/
 dist/
 .env
+coverage/
+htmlcov/
+*.egg-info/

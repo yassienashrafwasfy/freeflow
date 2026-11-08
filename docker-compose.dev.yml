@@ -1,0 +1,10 @@
+# Dev/test only: exposes Postgres on localhost for the test-suite.
+#   docker compose -f docker-compose.dev.yml up -d
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: freeflow
+      POSTGRES_PASSWORD: freeflow
+      POSTGRES_DB: freeflow
+    ports: ["127.0.0.1:5433:5432"]

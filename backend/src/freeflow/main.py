@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from freeflow.api import router
 from freeflow.config import Settings
@@ -32,6 +33,13 @@ def create_app(
 
     app = FastAPI(title="freeflow", lifespan=lifespan)
     app.include_router(router, prefix="/api")
+
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    if settings.static_dir:
+        app.mount("/", StaticFiles(directory=settings.static_dir, html=True))
     return app
 
 

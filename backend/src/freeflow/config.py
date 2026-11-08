@@ -11,3 +11,4 @@ class Settings(BaseSettings):
     s3_access_key: str = "freeflow"
     s3_secret_key: str = "freeflowsecret"
     s3_bucket: str = "freeflow"
+    static_dir: str | None = None

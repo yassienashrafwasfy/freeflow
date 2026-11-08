@@ -1,30 +1,67 @@
+# Production-like stack. Only the app is published, and only on localhost.
+# db and minio live on an internal network with no host ports.
 services:
   db:
     image: postgres:16-alpine
+    env_file: .env
     environment:
-      POSTGRES_USER: freeflow
-      POSTGRES_PASSWORD: freeflow
-      POSTGRES_DB: freeflow
-    ports: ["5433:5432"]
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [internal]
+    read_only: true
+    tmpfs: [/tmp, /run/postgresql]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, FOWNER, DAC_OVERRIDE]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
   minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+    image: cgr.dev/chainguard/minio:latest
+    command: server /data
     environment:
-      MINIO_ROOT_USER: freeflow
-      MINIO_ROOT_PASSWORD: freeflowsecret
-    ports: ["9000:9000", "9001:9001"]
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@127.0.0.1:9000
     volumes: [miniodata:/data]
-  backend:
-    build: ./backend
+    networks: [internal]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "/usr/bin/mc", "ready", "local"]
+      interval: 5s
+      retries: 10
+  app:
+    build: .
     environment:
-      FREEFLOW_DATABASE_URL: postgresql+asyncpg://freeflow:freeflow@db:5432/freeflow
+      FREEFLOW_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       FREEFLOW_S3_ENDPOINT: http://minio:9000
-      FREEFLOW_S3_ACCESS_KEY: freeflow
-      FREEFLOW_S3_SECRET_KEY: freeflowsecret
-      FREEFLOW_JWT_SECRET: change-me-in-prod-change-me-in-prod
-    ports: ["8000:8000"]
-    depends_on: [db, minio]
+      FREEFLOW_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      FREEFLOW_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      FREEFLOW_S3_BUCKET: ${FREEFLOW_S3_BUCKET}
+      FREEFLOW_JWT_SECRET: ${FREEFLOW_JWT_SECRET}
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    networks: [internal, edge]
+    read_only: true
+    tmpfs: [/tmp]
+    user: "10001:10001"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+networks:
+  internal: {internal: true}
+  edge: {}
 volumes:
   pgdata:
   miniodata:
