@@ -54,6 +54,8 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "S", "C4", "SIM", "RUF", "ASYNC"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
+"src/freeflow/config.py" = ["S105"]
+"src/freeflow/schemas.py" = ["S105"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -69,6 +71,7 @@ addopts = "--cov=freeflow --cov-report=term-missing --cov-fail-under=90"
 
 [tool.coverage.run]
 branch = true
+concurrency = ["greenlet", "thread"]
 source = ["freeflow"]
 
 [tool.mutmut]

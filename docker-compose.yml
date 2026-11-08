@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: freeflow
+      POSTGRES_PASSWORD: freeflow
+      POSTGRES_DB: freeflow
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: freeflow
+      MINIO_ROOT_PASSWORD: freeflowsecret
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [miniodata:/data]
+  backend:
+    build: ./backend
+    environment:
+      FREEFLOW_DATABASE_URL: postgresql+asyncpg://freeflow:freeflow@db:5432/freeflow
+      FREEFLOW_S3_ENDPOINT: http://minio:9000
+      FREEFLOW_S3_ACCESS_KEY: freeflow
+      FREEFLOW_S3_SECRET_KEY: freeflowsecret
+      FREEFLOW_JWT_SECRET: change-me-in-prod-change-me-in-prod
+    ports: ["8000:8000"]
+    depends_on: [db, minio]
+volumes:
+  pgdata:
+  miniodata:
