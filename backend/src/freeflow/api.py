@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import io
+import uuid
 import zipfile
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -29,6 +31,11 @@ router = APIRouter()
 
 def stem(name: str) -> str:
     return name.rsplit(".", 1)[0]
+
+
+def probe_image(data: bytes) -> tuple[int, int, str]:
+    with Image.open(io.BytesIO(data)) as im:
+        return im.size[0], im.size[1], (im.format or "").lower()
 
 
 PALETTE = [
@@ -111,13 +118,17 @@ async def owned_project(session: AsyncSession, user: User, project_id: int) -> P
     return project
 
 
-async def owned_image(session: AsyncSession, user: User, image_id: int) -> ImageRow:
-    image = await session.scalar(
+async def owned_image(
+    session: AsyncSession, user: User, image_id: int, annotations: bool = False
+) -> ImageRow:
+    stmt = (
         select(ImageRow)
         .join(Project, Project.id == ImageRow.project_id)
         .where(ImageRow.id == image_id, Project.owner_id == user.id)
-        .options(selectinload(ImageRow.annotations))
     )
+    if annotations:
+        stmt = stmt.options(selectinload(ImageRow.annotations))
+    image = await session.scalar(stmt)
     if image is None:
         raise HTTPException(404, "image not found")
     return image
@@ -168,8 +179,10 @@ async def create_class(
     project_id: int, body: schemas.ClassIn, user: CurrentUser, session: Session
 ) -> LabelClass:
     await owned_project(session, user, project_id)
-    existing = await project_classes(session, project_id)
-    position = len(existing)
+    last = await session.scalar(
+        select(func.max(LabelClass.position)).where(LabelClass.project_id == project_id)
+    )
+    position = 0 if last is None else last + 1
     cls = LabelClass(
         project_id=project_id,
         name=body.name,
@@ -189,13 +202,18 @@ async def delete_class(
     project_id: int, class_id: int, user: CurrentUser, session: Session
 ) -> Response:
     await owned_project(session, user, project_id)
-    classes = await project_classes(session, project_id)
-    target = next((c for c in classes if c.id == class_id), None)
-    if target is None:
+    position = await session.scalar(
+        delete(LabelClass)
+        .where(LabelClass.id == class_id, LabelClass.project_id == project_id)
+        .returning(LabelClass.position)
+    )
+    if position is None:
         raise HTTPException(404, "class not found")
-    await session.delete(target)
-    for i, c in enumerate(c for c in classes if c.id != class_id):
-        c.position = i
+    await session.execute(
+        update(LabelClass)
+        .where(LabelClass.project_id == project_id, LabelClass.position > position)
+        .values(position=LabelClass.position - 1)
+    )
     await session.commit()
     return Response(status_code=204)
 
@@ -220,25 +238,26 @@ async def upload_images(
     for f in files:
         data = await f.read()
         try:
-            with Image.open(io.BytesIO(data)) as im:
-                width, height = im.size
-                fmt = (im.format or "").lower()
+            width, height, fmt = await asyncio.to_thread(probe_image, data)
         except UnidentifiedImageError:
             raise HTTPException(400, f"{f.filename} is not a valid image") from None
         row = ImageRow(
             project_id=project_id,
             filename=f.filename or "image",
-            storage_key="",
+            storage_key=f"projects/{project_id}/images/{uuid.uuid4().hex}",
             content_type=f"image/{fmt}",
             width=width,
             height=height,
         )
         rows.append((row, data))
     session.add_all(r for r, _ in rows)
-    await session.flush()
-    for row, data in rows:
-        row.storage_key = f"projects/{project_id}/images/{row.id}"
-        storage.put(row.storage_key, data, row.content_type)
+    await session.flush()  # single batched INSERT ... RETURNING
+    await asyncio.gather(
+        *(
+            asyncio.to_thread(storage.put, r.storage_key, d, r.content_type)
+            for r, d in rows
+        )
+    )
     await session.commit()
     return [
         schemas.ImageOut(id=r.id, filename=r.filename, width=r.width, height=r.height)
@@ -280,7 +299,7 @@ async def image_content(
 ) -> Response:
     image = await owned_image(session, user, image_id)
     return Response(
-        storage.get(image.storage_key),
+        await asyncio.to_thread(storage.get, image.storage_key),
         media_type=image.content_type,
         headers={"Cache-Control": "private, max-age=86400"},
     )
@@ -295,7 +314,7 @@ async def image_content(
 async def get_annotations(
     image_id: int, user: CurrentUser, session: Session
 ) -> list[AnnotationRow]:
-    image = await owned_image(session, user, image_id)
+    image = await owned_image(session, user, image_id, annotations=True)
     return list(image.annotations)
 
 
@@ -309,7 +328,14 @@ async def replace_annotations(
     session: Session,
 ) -> list[AnnotationRow]:
     image = await owned_image(session, user, image_id)
-    valid = {c.id for c in await project_classes(session, image.project_id)}
+    wanted = {a.class_id for a in body}
+    valid = set(
+        await session.scalars(
+            select(LabelClass.id).where(
+                LabelClass.project_id == image.project_id, LabelClass.id.in_(wanted)
+            )
+        )
+    )
     new: list[AnnotationRow] = []
     for a in body:
         if a.class_id not in valid:
@@ -319,9 +345,19 @@ async def replace_annotations(
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
         new.append(
-            AnnotationRow(class_id=a.class_id, x=box.x, y=box.y, w=box.w, h=box.h)
+            AnnotationRow(
+                image_id=image_id,
+                class_id=a.class_id,
+                x=box.x,
+                y=box.y,
+                w=box.w,
+                h=box.h,
+            )
         )
-    image.annotations = new
+    await session.execute(
+        delete(AnnotationRow).where(AnnotationRow.image_id == image_id)
+    )
+    session.add_all(new)
     await session.commit()
     return new
 
@@ -361,10 +397,13 @@ async def export_project(
         )
         for r in rows
     ]
+    blobs = await asyncio.gather(
+        *(asyncio.to_thread(storage.get, r.storage_key) for r in rows)
+    )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for r in rows:
-            z.writestr(f"images/{r.filename}", storage.get(r.storage_key))
+        for r, blob in zip(rows, blobs, strict=True):
+            z.writestr(f"images/{r.filename}", blob)
         if format == "coco":
             z.writestr("annotations.json", to_coco(images, class_names))
         elif format == "yolo":

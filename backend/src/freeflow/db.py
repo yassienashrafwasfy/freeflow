@@ -70,8 +70,21 @@ class AnnotationRow(Base):
 
 
 class Database:
-    def __init__(self, url: str) -> None:
-        self.engine = create_async_engine(url)
+    def __init__(
+        self,
+        url: str,
+        pool_size: int = 10,
+        max_overflow: int = 10,
+        pool_recycle: int = 1800,
+    ) -> None:
+        # One engine (and therefore one connection pool) per app.
+        self.engine = create_async_engine(
+            url,
+            pool_size=pool_size,
+            max_overflow=max_overflow,
+            pool_pre_ping=True,
+            pool_recycle=pool_recycle,
+        )
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def reset(self) -> None:

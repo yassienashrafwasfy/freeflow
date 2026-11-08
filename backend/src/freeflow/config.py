@@ -12,3 +12,6 @@ class Settings(BaseSettings):
     s3_secret_key: str = "freeflowsecret"
     s3_bucket: str = "freeflow"
     static_dir: str | None = None
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
+    db_pool_recycle: int = 1800
