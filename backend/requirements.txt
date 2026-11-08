@@ -26,6 +26,10 @@ cffi==2.1.1
     # via argon2-cffi-bindings
 click==8.5.1
     # via uvicorn
+dnspython==2.9.2
+    # via email-validator
+email-validator==2.3.0
+    # via freeflow
 fastapi==0.162.2
     # via freeflow
 greenlet==3.5.6
@@ -35,7 +39,9 @@ h11==0.16.0
 httptools==0.9.0
     # via uvicorn
 idna==3.20
-    # via anyio
+    # via
+    #   anyio
+    #   email-validator
 jmespath==1.1.0
     # via
     #   boto3

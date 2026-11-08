@@ -1,15 +1,34 @@
 from __future__ import annotations
 
+import math
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from freeflow.api import router
 from freeflow.config import Settings
 from freeflow.db import Database
+from freeflow.schemas import HealthOut
 from freeflow.storage import S3Storage, Storage
+
+
+def _json_safe(error: dict[str, Any]) -> dict[str, Any]:
+    """Echoed NaN/inf input is not JSON-serialisable: report it as text."""
+    value = error.get("input")
+    if isinstance(value, float) and not math.isfinite(value):
+        return {**error, "input": str(value)}
+    return error
+
+
+async def _validation_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    return JSONResponse({"detail": [_json_safe(e) for e in exc.errors()]}, 422)
 
 
 def create_app(
@@ -37,11 +56,12 @@ def create_app(
         await app.state.db.dispose()
 
     app = FastAPI(title="freeflow", lifespan=lifespan)
+    app.add_exception_handler(RequestValidationError, _validation_handler)  # type: ignore[arg-type]
     app.include_router(router, prefix="/api")
 
-    @app.get("/healthz", include_in_schema=False)
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+    @app.get("/healthz", response_model=HealthOut, tags=["ops"])
+    async def healthz() -> HealthOut:
+        return HealthOut(status="ok")
 
     if settings.static_dir:
         app.mount("/", StaticFiles(directory=settings.static_dir, html=True))

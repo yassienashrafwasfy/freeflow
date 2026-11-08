@@ -337,7 +337,7 @@ async def get_annotations(
 )
 async def replace_annotations(
     image_id: int,
-    body: list[schemas.AnnotationIn],
+    body: schemas.AnnotationsIn,
     user: _CurrentUser,
     session: _Session,
 ) -> Sequence[Any]:

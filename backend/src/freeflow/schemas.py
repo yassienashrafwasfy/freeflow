@@ -1,14 +1,29 @@
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
+
+MAX_BOXES_PER_IMAGE = 5000
+
+_STRICT_IN = ConfigDict(extra="forbid")
+_STRICT_NAME_IN = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+# EmailStr strips whitespace and lowercases only the domain; we lowercase it all.
+Email = Annotated[EmailStr, AfterValidator(str.lower)]
+
+
+class HealthOut(BaseModel):
+    status: Literal["ok"]
 
 
 class Credentials(BaseModel):
-    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    model_config = _STRICT_IN
+    email: Email
     password: str = Field(min_length=8, max_length=128)
 
 
 class UserOut(BaseModel):
     id: int
-    email: str
+    email: Email
 
 
 class TokenOut(BaseModel):
@@ -17,6 +32,7 @@ class TokenOut(BaseModel):
 
 
 class ProjectIn(BaseModel):
+    model_config = _STRICT_NAME_IN
     name: str = Field(min_length=1, max_length=200)
 
 
@@ -27,6 +43,7 @@ class ProjectOut(BaseModel):
 
 
 class ClassIn(BaseModel):
+    model_config = _STRICT_NAME_IN
     name: str = Field(min_length=1, max_length=100)
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
@@ -48,11 +65,15 @@ class ImageOut(BaseModel):
 
 
 class AnnotationIn(BaseModel):
-    class_id: int
-    x: float
-    y: float
-    w: float
-    h: float
+    model_config = _STRICT_IN
+    class_id: int = Field(ge=0)
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
+    w: float = Field(gt=0, allow_inf_nan=False)
+    h: float = Field(gt=0, allow_inf_nan=False)
+
+
+AnnotationsIn = Annotated[list[AnnotationIn], Field(max_length=MAX_BOXES_PER_IMAGE)]
 
 
 class AnnotationOut(BaseModel):

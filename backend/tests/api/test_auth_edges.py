@@ -245,7 +245,7 @@ async def test_healthz_exact(client: httpx.AsyncClient) -> None:
     assert r.json() == {"status": "ok"}
     assert (await client.post("/healthz")).status_code == 405
     assert (await client.get("/openapi.json")).status_code == 200
-    assert "/healthz" not in (await client.get("/openapi.json")).json()["paths"]
+    assert "/healthz" in (await client.get("/openapi.json")).json()["paths"]
     assert "/api/auth/me" in (await client.get("/openapi.json")).json()["paths"]
     assert (await client.get("/docs")).status_code == 200
     assert (await client.get("/openapi.json")).json()["info"]["title"] == "freeflow"
