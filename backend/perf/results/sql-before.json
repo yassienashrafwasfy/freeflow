@@ -1,0 +1,269 @@
+{
+ "peak_rss_mib": 249,
+ "results": [
+  {
+   "endpoint": "me (auth lookup by id)",
+   "p50_ms": 13.04,
+   "p95_ms": 16.68,
+   "n_statements": 1,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.019..0.021 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning:\n  Buffers: shared hit=84\nPlanning Time: 3.005 ms\nExecution Time: 0.165 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "login (user by email)",
+   "p50_ms": 308.98,
+   "p95_ms": 308.98,
+   "n_statements": 1,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.email = $1::VARCHAR",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.011..0.012 rows=1 loops=1)\n  Filter: ((email)::text = 'user1@perf.com'::text)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning:\n  Buffers: shared hit=11\nPlanning Time: 0.218 ms\nExecution Time: 0.026 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "list_projects",
+   "p50_ms": 12.56,
+   "p95_ms": 14.27,
+   "n_statements": 2,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.011..0.013 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning Time: 0.079 ms\nExecution Time: 0.028 ms"
+    },
+    {
+     "sql": "SELECT projects.id, projects.owner_id, projects.name \nFROM projects \nWHERE projects.owner_id = $1::INTEGER ORDER BY projects.id",
+     "plan": "Sort  (cost=1.65..1.66 rows=3 width=18) (actual time=0.069..0.070 rows=3 loops=1)\n  Sort Key: id\n  Sort Method: quicksort  Memory: 25kB\n  Buffers: shared hit=4\n  ->  Seq Scan on projects  (cost=0.00..1.62 rows=3 width=18) (actual time=0.017..0.020 rows=3 loops=1)\n        Filter: (owner_id = 1)\n        Rows Removed by Filter: 47\n        Buffers: shared hit=1\nPlanning:\n  Buffers: shared hit=29\nPlanning Time: 0.449 ms\nExecution Time: 0.107 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "list_classes (big project)",
+   "p50_ms": 19.65,
+   "p95_ms": 25.23,
+   "n_statements": 3,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.011..0.013 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning Time: 0.076 ms\nExecution Time: 0.026 ms"
+    },
+    {
+     "sql": "SELECT projects.id, projects.owner_id, projects.name \nFROM projects \nWHERE projects.id = $1::INTEGER AND projects.owner_id = $2::INTEGER",
+     "plan": "Seq Scan on projects  (cost=0.00..1.75 rows=1 width=18) (actual time=0.012..0.016 rows=1 loops=1)\n  Filter: ((id = 1) AND (owner_id = 1))\n  Rows Removed by Filter: 49\n  Buffers: shared hit=1\nPlanning Time: 0.089 ms\nExecution Time: 0.031 ms"
+    },
+    {
+     "sql": "SELECT label_classes.id, label_classes.project_id, label_classes.name, label_classes.color, label_classes.position \nFROM label_classes \nWHERE label_classes.project_id = $1::INTEGER ORDER BY label_classes.position",
+     "plan": "Sort  (cost=7.47..7.49 rows=6 width=27) (actual time=0.044..0.045 rows=6 loops=1)\n  Sort Key: \"position\"\n  Sort Method: quicksort  Memory: 25kB\n  Buffers: shared hit=3\n  ->  Bitmap Heap Scan on label_classes  (cost=4.32..7.39 rows=6 width=27) (actual time=0.027..0.029 rows=6 loops=1)\n        Recheck Cond: (project_id = 1)\n        Heap Blocks: exact=1\n        Buffers: shared hit=3\n        ->  Bitmap Index Scan on label_classes_project_id_name_key  (cost=0.00..4.32 rows=6 width=0) (actual time=0.014..0.015 rows=6 loops=1)\n              Index Cond: (project_id = 1)\n              Buffers: shared hit=2\nPlanning:\n  Buffers: shared hit=50\nPlanning Time: 0.526 ms\nExecution Time: 0.097 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "list_images project 1 (8000 imgs)",
+   "p50_ms": 229.98,
+   "p95_ms": 480.66,
+   "n_statements": 3,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.012..0.014 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning Time: 0.123 ms\nExecution Time: 0.030 ms"
+    },
+    {
+     "sql": "SELECT projects.id, projects.owner_id, projects.name \nFROM projects \nWHERE projects.id = $1::INTEGER AND projects.owner_id = $2::INTEGER",
+     "plan": "Seq Scan on projects  (cost=0.00..1.75 rows=1 width=18) (actual time=0.010..0.012 rows=1 loops=1)\n  Filter: ((id = 1) AND (owner_id = 1))\n  Rows Removed by Filter: 49\n  Buffers: shared hit=1\nPlanning Time: 0.073 ms\nExecution Time: 0.024 ms"
+    },
+    {
+     "sql": "SELECT images.id, images.project_id, images.filename, images.storage_key, images.content_type, images.width, images.height, coalesce(anon_1.n, $1::INTEGER) AS coalesce_1 \nFROM images LEFT OUTER JOIN (SELECT annotations.image_id AS image_id, count(*) AS n \nFROM annotations GROUP BY annotations.image_id) AS anon_1 ON anon_1.image_id = images.id \nWHERE images.project_id = $2::INTEGER ORDER BY images.id",
+     "plan": "Merge Left Join  (cost=0.71..13185.76 rows=8000 width=57) (actual time=0.104..26.349 rows=8000 loops=1)\n  Merge Cond: (images.id = annotations.image_id)\n  Buffers: shared hit=465\n  ->  Index Scan using images_pkey on images  (cost=0.29..789.29 rows=8000 width=49) (actual time=0.028..2.773 rows=8000 loops=1)\n        Filter: (project_id = 1)\n        Rows Removed by Filter: 12000\n        Buffers: shared hit=261\n  ->  GroupAggregate  (cost=0.42..12121.78 rows=15436 width=12) (actual time=0.072..22.033 rows=8000 loops=1)\n        Group Key: annotations.image_id\n        Buffers: shared hit=204\n        ->  Index Only Scan using ix_annotations_image_id on annotations  (cost=0.42..9467.42 rows=500000 width=4) (actual time=0.065..11.479 rows=195828 loops=1)\n              Heap Fetches: 202\n              Buffers: shared hit=204\nPlanning:\n  Buffers: shared hit=115\nPlanning Time: 1.844 ms\nExecution Time: 26.709 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "list_images project 41 (small)",
+   "p50_ms": 54.97,
+   "p95_ms": 111.44,
+   "n_statements": 3,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.013..0.016 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning Time: 0.101 ms\nExecution Time: 0.032 ms"
+    },
+    {
+     "sql": "SELECT projects.id, projects.owner_id, projects.name \nFROM projects \nWHERE projects.id = $1::INTEGER AND projects.owner_id = $2::INTEGER",
+     "plan": "Seq Scan on projects  (cost=0.00..1.75 rows=1 width=18) (actual time=0.020..0.022 rows=1 loops=1)\n  Filter: ((id = 41) AND (owner_id = 1))\n  Rows Removed by Filter: 49\n  Buffers: shared hit=1\nPlanning Time: 0.124 ms\nExecution Time: 0.044 ms"
+    },
+    {
+     "sql": "SELECT images.id, images.project_id, images.filename, images.storage_key, images.content_type, images.width, images.height, coalesce(anon_1.n, $1::INTEGER) AS coalesce_1 \nFROM images LEFT OUTER JOIN (SELECT annotations.image_id AS image_id, count(*) AS n \nFROM annotations GROUP BY annotations.image_id) AS anon_1 ON anon_1.image_id = images.id \nWHERE images.project_id = $2::INTEGER ORDER BY images.id",
+     "plan": "Merge Left Join  (cost=16.37..12332.30 rows=127 width=57) (actual time=95.963..96.427 rows=127 loops=1)\n  Merge Cond: (images.id = annotations.image_id)\n  Buffers: shared hit=458\n  ->  Sort  (cost=15.95..16.27 rows=127 width=49) (actual time=0.103..0.116 rows=127 loops=1)\n        Sort Key: images.id\n        Sort Method: quicksort  Memory: 34kB\n        Buffers: shared hit=4\n        ->  Index Scan using ix_images_project_id on images  (cost=0.29..11.51 rows=127 width=49) (actual time=0.036..0.054 rows=127 loops=1)\n              Index Cond: (project_id = 41)\n              Buffers: shared hit=4\n  ->  GroupAggregate  (cost=0.42..12121.78 rows=15436 width=12) (actual time=0.048..94.760 rows=18857 loops=1)\n        Group Key: annotations.image_id\n        Buffers: shared hit=454\n        ->  Index Only Scan using ix_annotations_image_id on annotations  (cost=0.42..9467.42 rows=500000 width=4) (actual time=0.039..52.974 rows=453100 loops=1)\n              Heap Fetches: 152\n              Buffers: shared hit=454\nPlanning Time: 0.301 ms\nExecution Time: 96.556 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "get_annotations (heavy image)",
+   "p50_ms": 139.1,
+   "p95_ms": 318.83,
+   "n_statements": 3,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.010..0.012 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning Time: 0.081 ms\nExecution Time: 0.026 ms"
+    },
+    {
+     "sql": "SELECT images.id, images.project_id, images.filename, images.storage_key, images.content_type, images.width, images.height \nFROM images JOIN projects ON projects.id = images.project_id \nWHERE images.id = $1::INTEGER AND projects.owner_id = $2::INTEGER",
+     "plan": "Nested Loop  (cost=0.29..9.97 rows=1 width=49) (actual time=0.028..0.029 rows=1 loops=1)\n  Join Filter: (images.project_id = projects.id)\n  Buffers: shared hit=4\n  ->  Index Scan using images_pkey on images  (cost=0.29..8.30 rows=1 width=49) (actual time=0.018..0.019 rows=1 loops=1)\n        Index Cond: (id = 1269)\n        Buffers: shared hit=3\n  ->  Seq Scan on projects  (cost=0.00..1.62 rows=3 width=4) (actual time=0.008..0.008 rows=1 loops=1)\n        Filter: (owner_id = 1)\n        Buffers: shared hit=1\nPlanning:\n  Buffers: shared hit=16\nPlanning Time: 0.436 ms\nExecution Time: 0.057 ms"
+    },
+    {
+     "sql": "SELECT annotations.id, annotations.class_id, annotations.x, annotations.y, annotations.w, annotations.h \nFROM annotations \nWHERE annotations.image_id = $1::INTEGER ORDER BY annotations.id",
+     "plan": "Sort  (cost=1000.07..1025.65 rows=10233 width=40) (actual time=0.066..0.068 rows=50 loops=1)\n  Sort Key: id\n  Sort Method: quicksort  Memory: 28kB\n  Buffers: shared hit=12\n  ->  Index Scan using ix_annotations_image_id on annotations  (cost=0.42..318.50 rows=10233 width=40) (actual time=0.038..0.044 rows=50 loops=1)\n        Index Cond: (image_id = 1269)\n        Buffers: shared hit=12\nPlanning:\n  Buffers: shared hit=18\nPlanning Time: 0.421 ms\nExecution Time: 0.104 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "put_annotations (50 boxes)",
+   "p50_ms": 45.41,
+   "p95_ms": 134.72,
+   "n_statements": 5,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.012..0.014 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning Time: 0.088 ms\nExecution Time: 0.029 ms"
+    },
+    {
+     "sql": "SELECT images.id, images.project_id, images.filename, images.storage_key, images.content_type, images.width, images.height \nFROM images JOIN projects ON projects.id = images.project_id \nWHERE images.id = $1::INTEGER AND projects.owner_id = $2::INTEGER",
+     "plan": "Nested Loop  (cost=0.29..9.97 rows=1 width=49) (actual time=0.033..0.035 rows=1 loops=1)\n  Join Filter: (images.project_id = projects.id)\n  Buffers: shared hit=4\n  ->  Index Scan using images_pkey on images  (cost=0.29..8.30 rows=1 width=49) (actual time=0.021..0.022 rows=1 loops=1)\n        Index Cond: (id = 1269)\n        Buffers: shared hit=3\n  ->  Seq Scan on projects  (cost=0.00..1.62 rows=3 width=4) (actual time=0.010..0.010 rows=1 loops=1)\n        Filter: (owner_id = 1)\n        Buffers: shared hit=1\nPlanning:\n  Buffers: shared hit=4\nPlanning Time: 0.327 ms\nExecution Time: 0.066 ms"
+    },
+    {
+     "sql": "SELECT label_classes.id \nFROM label_classes \nWHERE label_classes.project_id = $1::INTEGER AND label_classes.id IN ($2::INTEGER)",
+     "plan": "Bitmap Heap Scan on label_classes  (cost=4.32..7.41 rows=1 width=4) (actual time=0.023..0.024 rows=1 loops=1)\n  Recheck Cond: (project_id = 1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 5\n  Heap Blocks: exact=1\n  Buffers: shared hit=3\n  ->  Bitmap Index Scan on label_classes_project_id_name_key  (cost=0.00..4.32 rows=6 width=0) (actual time=0.015..0.016 rows=6 loops=1)\n        Index Cond: (project_id = 1)\n        Buffers: shared hit=2\nPlanning Time: 0.095 ms\nExecution Time: 0.070 ms"
+    },
+    {
+     "sql": "DELETE FROM annotations WHERE annotations.image_id = $1::INTEGER",
+     "plan": "Delete on annotations  (cost=0.42..318.50 rows=0 width=0) (actual time=0.074..0.074 rows=0 loops=1)\n  Buffers: shared hit=62\n  ->  Index Scan using ix_annotations_image_id on annotations  (cost=0.42..318.50 rows=10233 width=6) (actual time=0.036..0.041 rows=50 loops=1)\n        Index Cond: (image_id = 1269)\n        Buffers: shared hit=12\nPlanning Time: 0.103 ms\nExecution Time: 0.217 ms"
+    },
+    {
+     "sql": "INSERT INTO annotations (image_id, class_id, x, y, w, h) SELECT p0::INTEGER, p1::INTEGER, p2::FLOAT, p3::FLOAT, p4::FLOAT, p5::FLOAT FROM (VALUES ($1::INTEGER, $2::INTEGER, $3::FLOAT, $4::FLOAT, $5::FLOAT, $6::FLOAT, 0), ($7::INTEGER, $8::INTEGER, $9::FLOAT, $10::FLOAT, $11::FLOAT, $12::FLOAT, 1), ($13::INTEGER, $14::INTEGER, $15::FLOAT, $16::FLOAT, $17::FLOAT, $18::FLOAT, 2), ($19::INTEGER, $20::INTEGER, $21::FLOAT, $22::FLOAT, $23::FLOAT, $24::FLOAT, 3), ($25::INTEGER, $26::INTEGER, $27::FLOAT, $28::FLOAT, $29::FLOAT, $30::FLOAT, 4), ($31::INTEGER, $32::INTEGER, $33::FLOAT, $34::FLOAT, $35::FLOAT, $36::FLOAT, 5), ($37::INTEGER, $38::INTEGER, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, 6), ($43::INTEGER, $44::INTEGER, $45::FLOAT, $46::FLOAT, $47::FLOAT, $48::FLOAT, 7), ($49::INTEGER, $50::INTEGER, $51::FLOAT, $52::FLOAT, $53::FLOAT, $54::FLOAT, 8), ($55::INTEGER, $56::INTEGER, $57::FLOAT, $58::FLOAT, $59::FLOAT, $60::FLOAT, 9), ($61::INTEGER, $62::INTEGER, $63::FLOAT, $64::FLOAT, $65::FLOAT, $66::FLOAT, 10), ($67::INTEGER, $68::INTEGER, $69::FLOAT, $70::FLOAT, $71::FLOAT, $72::FLOAT, 11), ($73::INTEGER, $74::INTEGER, $75::FLOAT, $76::FLOAT, $77::FLOAT, $78::FLOAT, 12), ($79::INTEGER, $80::INTEGER, $81::FLOAT, $82::FLOAT, $83::FLOAT, $84::FLOAT, 13), ($85::INTEGER, $86::INTEGER, $87::FLOAT, $88::FLOAT, $89::FLOAT, $90::FLOAT, 14), ($91::INTEGER, $92::INTEGER, $93::FLOAT, $94::FLOAT, $95::FLOAT, $96::FLOAT, 15), ($97::INTEGER, $98::INTEGER, $99::FLOAT, $100::FLOAT, $101::FLOAT, $102::FLOAT, 16), ($103::INTEGER, $104::INTEGER, $105::FLOAT, $106::FLOAT, $107::FLOAT, $108::FLOAT, 17), ($109::INTEGER, $110::INTEGER, $111::FLOAT, $112::FLOAT, $113::FLOAT, $114::FLOAT, 18), ($115::INTEGER, $116::INTEGER, $117::FLOAT, $118::FLOAT, $119::FLOAT, $120::FLOAT, 19), ($121::INTEGER, $122::INTEGER, $123::FLOAT, $124::FLOAT, $125::FLOAT, $126::FLOAT, 20), ($127::INTEGER, $128::INTEGER, $129::FLOAT, $130::FLOAT, $131::FLOAT, $132::FLOAT, 21), ($133::INTEGER, $134::INTEGER, $135::FLOAT, $136::FLOAT, $137::FLOAT, $138::FLOAT, 22), ($139::INTEGER, $140::INTEGER, $141::FLOAT, $142::FLOAT, $143::FLOAT, $144::FLOAT, 23), ($145::INTEGER, $146::INTEGER, $147::FLOAT, $148::FLOAT, $149::FLOAT, $150::FLOAT, 24), ($151::INTEGER, $152::INTEGER, $153::FLOAT, $154::FLOAT, $155::FLOAT, $156::FLOAT, 25), ($157::INTEGER, $158::INTEGER, $159::FLOAT, $160::FLOAT, $161::FLOAT, $162::FLOAT, 26), ($163::INTEGER, $164::INTEGER, $165::FLOAT, $166::FLOAT, $167::FLOAT, $168::FLOAT, 27), ($169::INTEGER, $170::INTEGER, $171::FLOAT, $172::FLOAT, $173::FLOAT, $174::FLOAT, 28), ($175::INTEGER, $176::INTEGER, $177::FLOAT, $178::FLOAT, $179::FLOAT, $180::FLOAT, 29), ($181::INTEGER, $182::INTEGER, $183::FLOAT, $184::FLOAT, $185::FLOAT, $186::FLOAT, 30), ($187::INTEGER, $188::INTEGER, $189::FLOAT, $190::FLOAT, $191::FLOAT, $192::FLOAT, 31), ($193::INTEGER, $194::INTEGER, $195::FLOAT, $196::FLOAT, $197::FLOAT, $198::FLOAT, 32), ($199::INTEGER, $200::INTEGER, $201::FLOAT, $202::FLOAT, $203::FLOAT, $204::FLOAT, 33), ($205::INTEGER, $206::INTEGER, $207::FLOAT, $208::FLOAT, $209::FLOAT, $210::FLOAT, 34), ($211::INTEGER, $212::INTEGER, $213::FLOAT, $214::FLOAT, $215::FLOAT, $216::FLOAT, 35), ($217::INTEGER, $218::INTEGER, $219::FLOAT, $220::FLOAT, $221::FLOAT, $222::FLOAT, 36), ($223::INTEGER, $224::INTEGER, $225::FLOAT, $226::FLOAT, $227::FLOAT, $228::FLOAT, 37), ($229::INTEGER, $230::INTEGER, $231::FLOAT, $232::FLOAT, $233::FLOAT, $234::FLOAT, 38), ($235::INTEGER, $236::INTEGER, $237::FLOAT, $238::FLOAT, $239::FLOAT, $240::FLOAT, 39), ($241::INTEGER, $242::INTEGER, $243::FLOAT, $244::FLOAT, $245::FLOAT, $246::FLOAT, 40), ($247::INTEGER, $248::INTEGER, $249::FLOAT, $250::FLOAT, $251::FLOAT, $252::FLOAT, 41), ($253::INTEGER, $254::INTEGER, $255::FLOAT, $256::FLOAT, $257::FLOAT, $258::FLOAT, 42), ($259::INTEGER, $260::INTEGER, $261::FLOAT, $262::FLOAT, $263::FLOAT, $264::FLOAT, 43), ($265::INTEGER, $266::INTEGER, $267::FLOAT, $268::FLOAT, $269::FLOAT, $270::FLOAT, 44), ($271::INTEGER, $272::INTEGER, $273::FLOAT, $274::FLOAT, $275::FLOAT, $276::FLOAT, 45), ($277::INTEGER, $278::INTEGER, $279::FLOAT, $280::FLOAT, $281::FLOAT, $282::FLOAT, 46), ($283::INTEGER, $284::INTEGER, $285::FLOAT, $286::FLOAT, $287::FLOAT, $288::FLOAT, 47), ($289::INTEGER, $290::INTEGER, $291::FLOAT, $292::FLOAT, $293::FLOAT, $294::FLOAT, 48), ($295::INTEGER, $296::INTEGER, $297::FLOAT, $298::FLOAT, $299::FLOAT, $300::FLOAT, 49)) AS imp_sen(p0, p1, p2, p3, p4, p5, sen_counter) ORDER BY sen_counter RETURNING annotations.id, annotations.class_id, annotations.x, annotations.y, annotations.w, annotations.h, annotations.id AS id__1",
+     "plan": "Insert on annotations  (cost=2.04..2.91 rows=50 width=44) (actual time=0.384..0.491 rows=50 loops=1)\n  Buffers: shared hit=317 dirtied=1\n  ->  Subquery Scan on \"*SELECT*\"  (cost=2.04..2.91 rows=50 width=44) (actual time=0.216..0.238 rows=50 loops=1)\n        Buffers: shared hit=62\n        ->  Sort  (cost=2.04..2.16 rows=50 width=44) (actual time=0.050..0.053 rows=50 loops=1)\n              Sort Key: \"*VALUES*\".column7\n              Sort Method: quicksort  Memory: 28kB\n              ->  Values Scan on \"*VALUES*\"  (cost=0.00..0.62 rows=50 width=44) (actual time=0.005..0.027 rows=50 loops=1)\nPlanning:\n  Buffers: shared hit=6\nPlanning Time: 0.285 ms\nTrigger for constraint annotations_image_id_fkey: time=1.459 calls=50\nTrigger for constraint annotations_class_id_fkey: time=0.364 calls=50\nExecution Time: 2.381 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "export coco project 41",
+   "p50_ms": 142.04,
+   "p95_ms": 187.87,
+   "n_statements": 5,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.010..0.012 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning Time: 0.073 ms\nExecution Time: 0.024 ms"
+    },
+    {
+     "sql": "SELECT projects.id, projects.owner_id, projects.name \nFROM projects \nWHERE projects.id = $1::INTEGER AND projects.owner_id = $2::INTEGER",
+     "plan": "Seq Scan on projects  (cost=0.00..1.75 rows=1 width=18) (actual time=0.012..0.013 rows=1 loops=1)\n  Filter: ((id = 41) AND (owner_id = 1))\n  Rows Removed by Filter: 49\n  Buffers: shared hit=1\nPlanning Time: 0.077 ms\nExecution Time: 0.025 ms"
+    },
+    {
+     "sql": "SELECT label_classes.id, label_classes.project_id, label_classes.name, label_classes.color, label_classes.position \nFROM label_classes \nWHERE label_classes.project_id = $1::INTEGER ORDER BY label_classes.position",
+     "plan": "Sort  (cost=7.60..7.62 rows=9 width=27) (actual time=0.047..0.048 rows=13 loops=1)\n  Sort Key: \"position\"\n  Sort Method: quicksort  Memory: 25kB\n  Buffers: shared hit=3\n  ->  Bitmap Heap Scan on label_classes  (cost=4.34..7.45 rows=9 width=27) (actual time=0.030..0.032 rows=13 loops=1)\n        Recheck Cond: (project_id = 41)\n        Heap Blocks: exact=1\n        Buffers: shared hit=3\n        ->  Bitmap Index Scan on label_classes_project_id_name_key  (cost=0.00..4.34 rows=9 width=0) (actual time=0.015..0.016 rows=33 loops=1)\n              Index Cond: (project_id = 41)\n              Buffers: shared hit=2\nPlanning Time: 0.082 ms\nExecution Time: 0.124 ms"
+    },
+    {
+     "sql": "SELECT images.id, images.project_id, images.filename, images.storage_key, images.content_type, images.width, images.height \nFROM images \nWHERE images.project_id = $1::INTEGER ORDER BY images.id",
+     "plan": "Sort  (cost=15.95..16.27 rows=127 width=49) (actual time=0.063..0.068 rows=127 loops=1)\n  Sort Key: id\n  Sort Method: quicksort  Memory: 34kB\n  Buffers: shared hit=4\n  ->  Index Scan using ix_images_project_id on images  (cost=0.29..11.51 rows=127 width=49) (actual time=0.027..0.041 rows=127 loops=1)\n        Index Cond: (project_id = 41)\n        Buffers: shared hit=4\nPlanning Time: 0.096 ms\nExecution Time: 0.116 ms"
+    },
+    {
+     "sql": "SELECT annotations.image_id, annotations.class_id, annotations.x, annotations.y, annotations.w, annotations.h \nFROM annotations JOIN images ON images.id = annotations.image_id \nWHERE images.project_id = $1::INTEGER ORDER BY annotations.id",
+     "plan": "Sort  (cost=1317.59..1325.53 rows=3175 width=44) (actual time=1.250..1.335 rows=2752 loops=1)\n  Sort Key: annotations.id\n  Sort Method: quicksort  Memory: 290kB\n  Buffers: shared hit=538\n  ->  Nested Loop  (cost=0.71..1132.93 rows=3175 width=44) (actual time=0.044..0.732 rows=2752 loops=1)\n        Buffers: shared hit=538\n        ->  Index Scan using ix_images_project_id on images  (cost=0.29..11.51 rows=127 width=4) (actual time=0.022..0.044 rows=127 loops=1)\n              Index Cond: (project_id = 41)\n              Buffers: shared hit=4\n        ->  Index Scan using ix_annotations_image_id on annotations  (cost=0.42..8.51 rows=32 width=44) (actual time=0.001..0.003 rows=22 loops=127)\n              Index Cond: (image_id = images.id)\n              Buffers: shared hit=534\nPlanning:\n  Buffers: shared hit=19\nPlanning Time: 0.474 ms\nExecution Time: 1.557 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "delete_class",
+   "p50_ms": 90.24,
+   "p95_ms": 354.85,
+   "n_statements": 4,
+   "plans": [
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.013..0.016 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning Time: 0.091 ms\nExecution Time: 0.031 ms"
+    },
+    {
+     "sql": "SELECT projects.id, projects.owner_id, projects.name \nFROM projects \nWHERE projects.id = $1::INTEGER AND projects.owner_id = $2::INTEGER",
+     "plan": "Seq Scan on projects  (cost=0.00..1.75 rows=1 width=18) (actual time=0.012..0.013 rows=1 loops=1)\n  Filter: ((id = 41) AND (owner_id = 1))\n  Rows Removed by Filter: 49\n  Buffers: shared hit=1\nPlanning Time: 0.082 ms\nExecution Time: 0.027 ms"
+    },
+    {
+     "sql": "DELETE FROM label_classes WHERE label_classes.id = $1::INTEGER AND label_classes.project_id = $2::INTEGER RETURNING label_classes.position",
+     "plan": "Delete on label_classes  (cost=4.34..7.48 rows=1 width=6) (actual time=0.031..0.032 rows=0 loops=1)\n  Buffers: shared hit=3\n  ->  Bitmap Heap Scan on label_classes  (cost=4.34..7.48 rows=1 width=6) (actual time=0.030..0.030 rows=0 loops=1)\n        Recheck Cond: (project_id = 41)\n        Filter: (id = 414)\n        Rows Removed by Filter: 13\n        Heap Blocks: exact=1\n        Buffers: shared hit=3\n        ->  Bitmap Index Scan on label_classes_project_id_name_key  (cost=0.00..4.34 rows=9 width=0) (actual time=0.015..0.016 rows=33 loops=1)\n              Index Cond: (project_id = 41)\n              Buffers: shared hit=2\nPlanning Time: 0.185 ms\nExecution Time: 0.226 ms"
+    },
+    {
+     "sql": "UPDATE label_classes SET position=(label_classes.position - $1::INTEGER) WHERE label_classes.project_id = $2::INTEGER AND label_classes.position > $3::INTEGER",
+     "plan": "Update on label_classes  (cost=4.34..7.48 rows=0 width=0) (actual time=0.024..0.024 rows=0 loops=1)\n  Buffers: shared hit=3\n  ->  Bitmap Heap Scan on label_classes  (cost=4.34..7.48 rows=1 width=10) (actual time=0.022..0.023 rows=0 loops=1)\n        Recheck Cond: (project_id = 41)\n        Filter: (\"position\" > 13)\n        Rows Removed by Filter: 13\n        Heap Blocks: exact=1\n        Buffers: shared hit=3\n        ->  Bitmap Index Scan on label_classes_project_id_name_key  (cost=0.00..4.34 rows=9 width=0) (actual time=0.013..0.013 rows=33 loops=1)\n              Index Cond: (project_id = 41)\n              Buffers: shared hit=2\nPlanning Time: 0.088 ms\nExecution Time: 0.077 ms"
+    },
+    {
+     "sql": "SELECT users.id, users.email, users.password_hash \nFROM users \nWHERE users.id = $1::INTEGER",
+     "plan": "Seq Scan on users  (cost=0.00..1.25 rows=1 width=117) (actual time=0.010..0.012 rows=1 loops=1)\n  Filter: (id = 1)\n  Rows Removed by Filter: 19\n  Buffers: shared hit=1\nPlanning Time: 0.075 ms\nExecution Time: 0.025 ms"
+    },
+    {
+     "sql": "SELECT projects.id, projects.owner_id, projects.name \nFROM projects \nWHERE projects.id = $1::INTEGER AND projects.owner_id = $2::INTEGER",
+     "plan": "Seq Scan on projects  (cost=0.00..1.75 rows=1 width=18) (actual time=0.012..0.013 rows=1 loops=1)\n  Filter: ((id = 41) AND (owner_id = 1))\n  Rows Removed by Filter: 49\n  Buffers: shared hit=1\nPlanning Time: 0.081 ms\nExecution Time: 0.025 ms"
+    },
+    {
+     "sql": "DELETE FROM label_classes WHERE label_classes.id = $1::INTEGER AND label_classes.project_id = $2::INTEGER RETURNING label_classes.position",
+     "plan": "Delete on label_classes  (cost=4.34..7.48 rows=1 width=6) (actual time=0.022..0.023 rows=0 loops=1)\n  Buffers: shared hit=3\n  ->  Bitmap Heap Scan on label_classes  (cost=4.34..7.48 rows=1 width=6) (actual time=0.021..0.022 rows=0 loops=1)\n        Recheck Cond: (project_id = 41)\n        Filter: (id = 415)\n        Rows Removed by Filter: 13\n        Heap Blocks: exact=1\n        Buffers: shared hit=3\n        ->  Bitmap Index Scan on label_classes_project_id_name_key  (cost=0.00..4.34 rows=9 width=0) (actual time=0.012..0.012 rows=33 loops=1)\n              Index Cond: (project_id = 41)\n              Buffers: shared hit=2\nPlanning Time: 0.088 ms\nExecution Time: 0.080 ms"
+    },
+    {
+     "sql": "UPDATE label_classes SET position=(label_classes.position - $1::INTEGER) WHERE label_classes.project_id = $2::INTEGER AND label_classes.position > $3::INTEGER",
+     "plan": "Update on label_classes  (cost=4.34..7.48 rows=0 width=0) (actual time=0.027..0.028 rows=0 loops=1)\n  Buffers: shared hit=3\n  ->  Bitmap Heap Scan on label_classes  (cost=4.34..7.48 rows=1 width=10) (actual time=0.026..0.026 rows=0 loops=1)\n        Recheck Cond: (project_id = 41)\n        Filter: (\"position\" > 13)\n        Rows Removed by Filter: 13\n        Heap Blocks: exact=1\n        Buffers: shared hit=3\n        ->  Bitmap Index Scan on label_classes_project_id_name_key  (cost=0.00..4.34 rows=9 width=0) (actual time=0.014..0.014 rows=33 loops=1)\n              Index Cond: (project_id = 41)\n              Buffers: shared hit=2\nPlanning Time: 0.109 ms\nExecution Time: 0.098 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "cascade: delete class (project 1)",
+   "p50_ms": 48.19,
+   "p95_ms": 48.19,
+   "n_statements": 1,
+   "plans": [
+    {
+     "sql": "DELETE FROM label_classes WHERE id = (SELECT min(id) FROM label_classes WHERE project_id = 1)",
+     "plan": "Delete on label_classes  (cost=5.25..13.14 rows=0 width=0) (actual time=0.078..0.079 rows=0 loops=1)\n  Buffers: shared hit=9\n  InitPlan 2 (returns $1)\n    ->  Result  (cost=5.24..5.25 rows=1 width=4) (actual time=0.025..0.026 rows=1 loops=1)\n          Buffers: shared hit=3\n          InitPlan 1 (returns $0)\n            ->  Limit  (cost=0.27..5.24 rows=1 width=4) (actual time=0.023..0.024 rows=1 loops=1)\n                  Buffers: shared hit=3\n                  ->  Index Scan using label_classes_pkey on label_classes label_classes_1  (cost=0.27..30.09 rows=6 width=4) (actual time=0.022..0.022 rows=1 loops=1)\n                        Index Cond: (id IS NOT NULL)\n                        Filter: (project_id = 1)\n                        Buffers: shared hit=3\n  ->  Seq Scan on label_classes  (cost=0.00..7.89 rows=1 width=6) (actual time=0.034..0.055 rows=1 loops=1)\n        Filter: (id = $1)\n        Rows Removed by Filter: 394\n        Buffers: shared hit=6\nPlanning:\n  Buffers: shared hit=3\nPlanning Time: 0.223 ms\nTrigger for constraint annotations_class_id_fkey: time=41.331 calls=1\nExecution Time: 41.453 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "cascade: delete image (heaviest)",
+   "p50_ms": 165.53,
+   "p95_ms": 165.53,
+   "n_statements": 1,
+   "plans": [
+    {
+     "sql": "DELETE FROM images WHERE id = (SELECT image_id FROM annotations GROUP BY image_id ORDER BY count(*) DESC LIMIT 1)",
+     "plan": "Delete on images  (cost=12199.25..12207.27 rows=0 width=0) (actual time=150.419..150.423 rows=0 loops=1)\n  Buffers: shared hit=2329\n  InitPlan 1 (returns $0)\n    ->  Limit  (cost=12198.96..12198.97 rows=1 width=12) (actual time=150.244..150.247 rows=1 loops=1)\n          Buffers: shared hit=2323\n          ->  Sort  (cost=12198.96..12237.55 rows=15436 width=12) (actual time=150.242..150.243 rows=1 loops=1)\n                Sort Key: (count(*)) DESC\n                Sort Method: top-N heapsort  Memory: 25kB\n                Buffers: shared hit=2323\n                ->  GroupAggregate  (cost=0.42..12121.78 rows=15436 width=12) (actual time=0.051..145.690 rows=20000 loops=1)\n                      Group Key: annotations.image_id\n                      Buffers: shared hit=2320\n                      ->  Index Only Scan using ix_annotations_image_id on annotations  (cost=0.42..9467.42 rows=500000 width=4) (actual time=0.041..95.612 rows=489773 loops=1)\n                            Heap Fetches: 196001\n                            Buffers: shared hit=2320\n  ->  Index Scan using images_pkey on images  (cost=0.29..8.30 rows=1 width=6) (actual time=150.365..150.368 rows=1 loops=1)\n        Index Cond: (id = $0)\n        Buffers: shared hit=2326\nPlanning:\n  Buffers: shared hit=10\nPlanning Time: 0.235 ms\nTrigger for constraint annotations_image_id_fkey: time=6.936 calls=1\nExecution Time: 157.504 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "cascade: delete project 2",
+   "p50_ms": 499.45,
+   "p95_ms": 499.45,
+   "n_statements": 1,
+   "plans": [
+    {
+     "sql": "DELETE FROM projects WHERE id = 2",
+     "plan": "Delete on projects  (cost=0.00..1.62 rows=0 width=0) (actual time=0.166..0.167 rows=0 loops=1)\n  Buffers: shared hit=8\n  ->  Seq Scan on projects  (cost=0.00..1.62 rows=1 width=6) (actual time=0.017..0.022 rows=1 loops=1)\n        Filter: (id = 2)\n        Rows Removed by Filter: 49\n        Buffers: shared hit=1\nPlanning Time: 0.111 ms\nTrigger for constraint label_classes_project_id_fkey on projects: time=0.442 calls=1\nTrigger for constraint images_project_id_fkey on projects: time=4.145 calls=1\nTrigger for constraint annotations_class_id_fkey on label_classes: time=393.898 calls=5\nTrigger for constraint annotations_image_id_fkey on images: time=92.284 calls=4000\nExecution Time: 491.508 ms"
+    }
+   ]
+  },
+  {
+   "endpoint": "cascade: delete user 2",
+   "p50_ms": 1010.5,
+   "p95_ms": 1010.5,
+   "n_statements": 1,
+   "plans": [
+    {
+     "sql": "DELETE FROM users WHERE id = 2",
+     "plan": "Delete on users  (cost=0.00..1.25 rows=0 width=0) (actual time=0.091..0.091 rows=0 loops=1)\n  Buffers: shared hit=6\n  ->  Seq Scan on users  (cost=0.00..1.25 rows=1 width=6) (actual time=0.008..0.009 rows=1 loops=1)\n        Filter: (id = 2)\n        Rows Removed by Filter: 19\n        Buffers: shared hit=1\nPlanning Time: 0.089 ms\nTrigger for constraint projects_owner_id_fkey on users: time=0.110 calls=1\nTrigger for constraint label_classes_project_id_fkey on projects: time=0.295 calls=3\nTrigger for constraint images_project_id_fkey on projects: time=1.883 calls=3\nTrigger for constraint annotations_class_id_fkey on label_classes: time=774.367 calls=22\nTrigger for constraint annotations_image_id_fkey on images: time=218.546 calls=4255\nExecution Time: 996.123 ms"
+    }
+   ]
+  }
+ ]
+}

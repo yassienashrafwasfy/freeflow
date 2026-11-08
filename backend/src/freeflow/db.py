@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Float, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -19,13 +19,19 @@ class User(Base):
 class Project(Base):
     __tablename__ = "projects"
     id: Mapped[int] = mapped_column(primary_key=True)
-    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    owner_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     name: Mapped[str] = mapped_column(String(200))
 
 
 class LabelClass(Base):
     __tablename__ = "label_classes"
-    __table_args__ = (UniqueConstraint("project_id", "name"),)
+    __table_args__ = (
+        UniqueConstraint("project_id", "name"),
+        # Serves ORDER BY position and the delete-class renumbering UPDATE.
+        Index("ix_label_classes_project_id_position", "project_id", "position"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE")
@@ -37,9 +43,11 @@ class LabelClass(Base):
 
 class ImageRow(Base):
     __tablename__ = "images"
+    # Ordered scan of a project's images (list/export ORDER BY id) without a sort.
+    __table_args__ = (Index("ix_images_project_id_id", "project_id", "id"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+        ForeignKey("projects.id", ondelete="CASCADE")
     )
     filename: Mapped[str] = mapped_column(String(255))
     storage_key: Mapped[str] = mapped_column(String(255))
@@ -55,10 +63,14 @@ class ImageRow(Base):
 
 class AnnotationRow(Base):
     __tablename__ = "annotations"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    image_id: Mapped[int] = mapped_column(
-        ForeignKey("images.id", ondelete="CASCADE"), index=True
+    __table_args__ = (
+        # (image_id, id): ordered per-image reads, index-only counts, cascade delete.
+        Index("ix_annotations_image_id_id", "image_id", "id"),
+        # FK cascade target when a label class is deleted (was a seq scan).
+        Index("ix_annotations_class_id", "class_id"),
     )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    image_id: Mapped[int] = mapped_column(ForeignKey("images.id", ondelete="CASCADE"))
     class_id: Mapped[int] = mapped_column(
         ForeignKey("label_classes.id", ondelete="CASCADE")
     )

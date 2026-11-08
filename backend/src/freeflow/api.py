@@ -383,26 +383,27 @@ async def list_images(
     project_id: _Id, user: _CurrentUser, session: _Session
 ) -> list[schemas.ImageOut]:
     await _owned_project(session, user, project_id)
-    counts = (
-        select(AnnotationRow.image_id, func.count().label("n"))
-        .group_by(AnnotationRow.image_id)
-        .subquery()
+    # A correlated count per image touches only this project's annotations via
+    # the (image_id, id) index; a global GROUP BY scanned the whole table.
+    n_annotations = (
+        select(func.count())
+        .where(AnnotationRow.image_id == ImageRow.id)
+        .scalar_subquery()
     )
     result = await session.execute(
-        select(ImageRow, func.coalesce(counts.c.n, 0))
-        .outerjoin(counts, counts.c.image_id == ImageRow.id)
+        select(
+            ImageRow.id,
+            ImageRow.filename,
+            ImageRow.width,
+            ImageRow.height,
+            n_annotations,
+        )
         .where(ImageRow.project_id == project_id)
         .order_by(ImageRow.id)
     )
     return [
-        schemas.ImageOut(
-            id=i.id,
-            filename=i.filename,
-            width=i.width,
-            height=i.height,
-            annotation_count=n,
-        )
-        for i, n in result.all()
+        schemas.ImageOut(id=id_, filename=name, width=w, height=h, annotation_count=n)
+        for id_, name, w, h, n in result.all()
     ]
 
 
