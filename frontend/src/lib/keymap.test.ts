@@ -1,7 +1,9 @@
 import { commandFor } from "./keymap";
 
-const ev = (key: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) =>
-  ({ key, ctrlKey: false, metaKey: false, shiftKey: false, ...mods });
+const ev = (
+  key: string,
+  mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }> = {},
+) => ({ key, ctrlKey: false, metaKey: false, shiftKey: false, ...mods });
 
 describe("commandFor", () => {
   it("digits 1-9 pick class by position", () => {
@@ -35,5 +37,14 @@ describe("commandFor", () => {
   it("unmapped keys and bare modifiers return null", () => {
     expect(commandFor(ev("q"), 1)).toBeNull();
     expect(commandFor(ev("d", { ctrlKey: true }), 1)).toBeNull();
+  });
+});
+
+describe("commandFor digit matching", () => {
+  it("only accepts a single digit key", () => {
+    expect(commandFor(ev("12"), 20)).toBeNull();
+    expect(commandFor(ev("01"), 20)).toBeNull();
+    expect(commandFor(ev("a1"), 9)).toBeNull();
+    expect(commandFor(ev("1x"), 9)).toBeNull();
   });
 });

@@ -9,10 +9,13 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
     coverage: {
       provider: "v8",
-      include: ["src/lib/**"],
-      thresholds: { lines: 90, branches: 85, functions: 90 },
+      include: ["src/lib/**", "src/components/**"],
+      exclude: ["src/**/*.test.{ts,tsx}", "src/lib/api-types.ts"],
+      reporter: ["text", "html", "json-summary"],
+      thresholds: { lines: 98, branches: 98, functions: 98, statements: 98 },
     },
   },
 });

@@ -8,7 +8,12 @@ export type Command =
   | { type: "repeat" }
   | { type: "deselect" };
 
-interface KeyLike { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }
+interface KeyLike {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}
 
 export function commandFor(e: KeyLike, classCount: number): Command | null {
   const mod = e.ctrlKey || e.metaKey;
@@ -23,11 +28,20 @@ export function commandFor(e: KeyLike, classCount: number): Command | null {
     return position < classCount ? { type: "class", position } : null;
   }
   switch (key) {
-    case "arrowright": case "d": return { type: "next" };
-    case "arrowleft": case "a": return { type: "prev" };
-    case "delete": case "backspace": return { type: "delete" };
-    case "r": return { type: "repeat" };
-    case "escape": return { type: "deselect" };
-    default: return null;
+    case "arrowright":
+    case "d":
+      return { type: "next" };
+    case "arrowleft":
+    case "a":
+      return { type: "prev" };
+    case "delete":
+    case "backspace":
+      return { type: "delete" };
+    case "r":
+      return { type: "repeat" };
+    case "escape":
+      return { type: "deselect" };
+    default:
+      return null;
   }
 }

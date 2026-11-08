@@ -1,10 +1,27 @@
-export interface Point { x: number; y: number }
-export interface Rect { x: number; y: number; w: number; h: number }
-export interface Viewport { scale: number; offsetX: number; offsetY: number }
+export interface Point {
+  x: number;
+  y: number;
+}
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export interface Viewport {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
 export type Corner = "nw" | "ne" | "sw" | "se";
 
 export function rectFromPoints(a: Point, b: Point): Rect {
-  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+  return {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    w: Math.abs(b.x - a.x),
+    h: Math.abs(b.y - a.y),
+  };
 }
 
 export function clampBox(r: Rect, width: number, height: number): Rect | null {
@@ -32,7 +49,7 @@ export function toImage(vp: Viewport, p: Point): Point {
 const area = (r: Rect) => r.w * r.h;
 
 /** Index of the smallest box containing p (so nested boxes stay selectable), or -1. */
-export function hitTest(boxes: Rect[], p: Point): number {
+export function hitTest(boxes: readonly Rect[], p: Point): number {
   let best = -1;
   boxes.forEach((b, i) => {
     const inside = p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;

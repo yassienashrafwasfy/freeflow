@@ -34,3 +34,32 @@ repos:
         language: system
         files: ^backend/(src/.*\.py|openapi\.json|scripts/check_openapi\.py|pyproject\.toml)$
         pass_filenames: false
+      - id: frontend-eslint
+        name: eslint (frontend, zero warnings)
+        entry: bash -c 'cd frontend && npm run --silent lint'
+        language: system
+        files: ^frontend/(src|tests)/.*\.(ts|tsx)$|^frontend/(eslint\.config\.js|tsconfig\.json|package\.json)$
+        pass_filenames: false
+      - id: frontend-prettier
+        name: prettier --check (frontend)
+        entry: bash -c 'cd frontend && npm run --silent format:check'
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+      - id: frontend-tsc
+        name: tsc --noEmit (frontend)
+        entry: bash -c 'cd frontend && npm run --silent typecheck'
+        language: system
+        files: ^frontend/(src|tests)/.*\.(ts|tsx)$|^frontend/(tsconfig\.json|vite\.config\.ts)$
+        pass_filenames: false
+      - id: frontend-vitest
+        name: vitest (frontend, changed files + dependants)
+        entry: bash -c 'cd frontend && npx vitest related --run --passWithNoTests "${@#frontend/}"' --
+        language: system
+        files: ^frontend/(src|tests)/.*\.(ts|tsx)$
+      - id: frontend-api-types
+        name: frontend api-types freshness (vs backend/openapi.json)
+        entry: bash -c 'cd frontend && npm run --silent check:api'
+        language: system
+        files: ^(backend/openapi\.json|frontend/(src/lib/api-types\.ts|scripts/check-api-types\.mjs))$
+        pass_filenames: false

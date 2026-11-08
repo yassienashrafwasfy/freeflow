@@ -12,7 +12,10 @@ import {
 describe("rectFromPoints", () => {
   it("normalises any drag direction", () => {
     expect(rectFromPoints({ x: 50, y: 60 }, { x: 10, y: 20 })).toEqual({
-      x: 10, y: 20, w: 40, h: 40,
+      x: 10,
+      y: 20,
+      w: 40,
+      h: 40,
     });
   });
 });
@@ -20,7 +23,10 @@ describe("rectFromPoints", () => {
 describe("clampBox", () => {
   it("clips to the image", () => {
     expect(clampBox({ x: -10, y: 90, w: 50, h: 50 }, 100, 100)).toEqual({
-      x: 0, y: 90, w: 40, h: 10,
+      x: 0,
+      y: 90,
+      w: 40,
+      h: 10,
     });
   });
   it("returns null when fully outside or zero-area", () => {
@@ -87,5 +93,32 @@ describe("resizeFromCorner", () => {
   });
   it("flips when dragged past the anchor", () => {
     expect(resizeFromCorner(b, "se", { x: 0, y: 0 })).toEqual({ x: 0, y: 0, w: 10, h: 10 });
+  });
+});
+
+describe("hitTest edges", () => {
+  const b = { x: 10, y: 10, w: 20, h: 20 };
+  it.each([
+    [10, 10],
+    [30, 10],
+    [10, 30],
+    [30, 30],
+    [20, 20],
+  ])("includes %s,%s (edges are inside)", (x, y) => {
+    expect(hitTest([b], { x, y })).toBe(0);
+  });
+  it.each([
+    [9.9, 20],
+    [30.1, 20],
+    [20, 9.9],
+    [20, 30.1],
+  ])("excludes %s,%s", (x, y) => {
+    expect(hitTest([b], { x, y })).toBe(-1);
+  });
+  it("keeps the first of two equally sized boxes", () => {
+    expect(hitTest([b, { ...b }], { x: 15, y: 15 })).toBe(0);
+  });
+  it("an earlier small box beats a later larger one", () => {
+    expect(hitTest([{ x: 12, y: 12, w: 2, h: 2 }, b], { x: 13, y: 13 })).toBe(0);
   });
 });
