@@ -380,3 +380,27 @@ async def test_database_defaults() -> None:
         assert (pool.size(), pool._max_overflow, pool._recycle) == (3, 4, 99)
     finally:
         await db.dispose()
+
+
+async def test_password_hashing_does_not_block_event_loop(
+    client: httpx.AsyncClient,
+) -> None:
+    import asyncio
+    import time
+
+    lags: list[float] = []
+    stop = False
+
+    async def ticker() -> None:
+        while not stop:
+            t = time.perf_counter()
+            await asyncio.sleep(0.005)
+            lags.append(time.perf_counter() - t - 0.005)
+
+    task = asyncio.create_task(ticker())
+    creds = {"email": "loop@b.co", "password": "pw-12345678"}
+    await client.post("/api/auth/register", json=creds)
+    await client.post("/api/auth/login", json=creds)
+    stop = True
+    await task
+    assert max(lags) < 0.05  # argon2 takes ~100 ms; loop must stay responsive

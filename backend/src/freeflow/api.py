@@ -4,14 +4,15 @@ import asyncio
 import io
 import uuid
 import zipfile
-from typing import Annotated, Literal
+from collections import defaultdict
+from collections.abc import Sequence
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from freeflow import schemas
 from freeflow.db import AnnotationRow, ImageRow, LabelClass, Project, User
@@ -33,34 +34,34 @@ def stem(name: str) -> str:
     return name.rsplit(".", 1)[0]
 
 
-def probe_image(data: bytes) -> tuple[int, int, str]:
+def _probe_image(data: bytes) -> tuple[int, int, str]:
     with Image.open(io.BytesIO(data)) as im:
         return im.size[0], im.size[1], (im.format or "").lower()
 
 
-PALETTE = [
+_PALETTE = [
     "#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4",
     "#42d4f4", "#f032e6", "#bfef45", "#fabed4", "#469990",
 ]  # fmt: skip
 
 
-async def get_session(request: Request) -> AsyncSession:  # type: ignore[misc]
+async def _get_session(request: Request) -> AsyncSession:  # type: ignore[misc]
     async with request.app.state.db.sessions() as s:
         yield s
 
 
-Session = Annotated[AsyncSession, Depends(get_session)]
+_Session = Annotated[AsyncSession, Depends(_get_session)]
 
 
-def get_storage(request: Request) -> Storage:
+def _get_storage(request: Request) -> Storage:
     storage: Storage = request.app.state.storage
     return storage
 
 
-Store = Annotated[Storage, Depends(get_storage)]
+_Store = Annotated[Storage, Depends(_get_storage)]
 
 
-async def current_user(request: Request, session: Session) -> User:
+async def current_user(request: Request, session: _Session) -> User:
     header = request.headers.get("authorization", "")
     token = header.removeprefix("Bearer ") if header.startswith("Bearer ") else ""
     settings = request.app.state.settings
@@ -71,15 +72,17 @@ async def current_user(request: Request, session: Session) -> User:
     return user
 
 
-CurrentUser = Annotated[User, Depends(current_user)]
+_CurrentUser = Annotated[User, Depends(current_user)]
 
 
 # --- auth -----------------------------------------------------------------
 
 
 @router.post("/auth/register", status_code=201, response_model=schemas.UserOut)
-async def register(body: schemas.Credentials, session: Session) -> User:
-    user = User(email=body.email.lower(), password_hash=hash_password(body.password))
+async def register(body: schemas.Credentials, session: _Session) -> User:
+    # argon2 is deliberately slow (~100 ms): keep it off the event loop.
+    hashed = await asyncio.to_thread(hash_password, body.password)
+    user = User(email=body.email.lower(), password_hash=hashed)
     session.add(user)
     try:
         await session.commit()
@@ -90,10 +93,12 @@ async def register(body: schemas.Credentials, session: Session) -> User:
 
 @router.post("/auth/login", response_model=schemas.TokenOut)
 async def login(
-    body: schemas.Credentials, session: Session, request: Request
+    body: schemas.Credentials, session: _Session, request: Request
 ) -> schemas.TokenOut:
     user = await session.scalar(select(User).where(User.email == body.email.lower()))
-    if user is None or not verify_password(body.password, user.password_hash):
+    if user is None or not await asyncio.to_thread(
+        verify_password, body.password, user.password_hash
+    ):
         raise HTTPException(401, "invalid credentials")
     s = request.app.state.settings
     return schemas.TokenOut(
@@ -102,14 +107,14 @@ async def login(
 
 
 @router.get("/auth/me", response_model=schemas.UserOut)
-async def me(user: CurrentUser) -> User:
+async def me(user: _CurrentUser) -> User:
     return user
 
 
 # --- ownership helpers ------------------------------------------------------
 
 
-async def owned_project(session: AsyncSession, user: User, project_id: int) -> Project:
+async def _owned_project(session: AsyncSession, user: User, project_id: int) -> Project:
     project = await session.scalar(
         select(Project).where(Project.id == project_id, Project.owner_id == user.id)
     )
@@ -118,16 +123,12 @@ async def owned_project(session: AsyncSession, user: User, project_id: int) -> P
     return project
 
 
-async def owned_image(
-    session: AsyncSession, user: User, image_id: int, annotations: bool = False
-) -> ImageRow:
+async def _owned_image(session: AsyncSession, user: User, image_id: int) -> ImageRow:
     stmt = (
         select(ImageRow)
         .join(Project, Project.id == ImageRow.project_id)
         .where(ImageRow.id == image_id, Project.owner_id == user.id)
     )
-    if annotations:
-        stmt = stmt.options(selectinload(ImageRow.annotations))
     image = await session.scalar(stmt)
     if image is None:
         raise HTTPException(404, "image not found")
@@ -139,7 +140,7 @@ async def owned_image(
 
 @router.post("/projects", status_code=201, response_model=schemas.ProjectOut)
 async def create_project(
-    body: schemas.ProjectIn, user: CurrentUser, session: Session
+    body: schemas.ProjectIn, user: _CurrentUser, session: _Session
 ) -> Project:
     project = Project(owner_id=user.id, name=body.name)
     session.add(project)
@@ -148,14 +149,14 @@ async def create_project(
 
 
 @router.get("/projects", response_model=list[schemas.ProjectOut])
-async def list_projects(user: CurrentUser, session: Session) -> list[Project]:
+async def list_projects(user: _CurrentUser, session: _Session) -> list[Project]:
     rows = await session.scalars(
         select(Project).where(Project.owner_id == user.id).order_by(Project.id)
     )
     return list(rows)
 
 
-async def project_classes(session: AsyncSession, project_id: int) -> list[LabelClass]:
+async def _project_classes(session: AsyncSession, project_id: int) -> list[LabelClass]:
     rows = await session.scalars(
         select(LabelClass)
         .where(LabelClass.project_id == project_id)
@@ -166,19 +167,19 @@ async def project_classes(session: AsyncSession, project_id: int) -> list[LabelC
 
 @router.get("/projects/{project_id}/classes", response_model=list[schemas.ClassOut])
 async def list_classes(
-    project_id: int, user: CurrentUser, session: Session
+    project_id: int, user: _CurrentUser, session: _Session
 ) -> list[LabelClass]:
-    await owned_project(session, user, project_id)
-    return await project_classes(session, project_id)
+    await _owned_project(session, user, project_id)
+    return await _project_classes(session, project_id)
 
 
 @router.post(
     "/projects/{project_id}/classes", status_code=201, response_model=schemas.ClassOut
 )
 async def create_class(
-    project_id: int, body: schemas.ClassIn, user: CurrentUser, session: Session
+    project_id: int, body: schemas.ClassIn, user: _CurrentUser, session: _Session
 ) -> LabelClass:
-    await owned_project(session, user, project_id)
+    await _owned_project(session, user, project_id)
     last = await session.scalar(
         select(func.max(LabelClass.position)).where(LabelClass.project_id == project_id)
     )
@@ -186,7 +187,7 @@ async def create_class(
     cls = LabelClass(
         project_id=project_id,
         name=body.name,
-        color=body.color or PALETTE[position % len(PALETTE)],
+        color=body.color or _PALETTE[position % len(_PALETTE)],
         position=position,
     )
     session.add(cls)
@@ -199,9 +200,9 @@ async def create_class(
 
 @router.delete("/projects/{project_id}/classes/{class_id}", status_code=204)
 async def delete_class(
-    project_id: int, class_id: int, user: CurrentUser, session: Session
+    project_id: int, class_id: int, user: _CurrentUser, session: _Session
 ) -> Response:
-    await owned_project(session, user, project_id)
+    await _owned_project(session, user, project_id)
     position = await session.scalar(
         delete(LabelClass)
         .where(LabelClass.id == class_id, LabelClass.project_id == project_id)
@@ -229,16 +230,16 @@ async def delete_class(
 async def upload_images(
     project_id: int,
     files: list[UploadFile],
-    user: CurrentUser,
-    session: Session,
-    storage: Store,
+    user: _CurrentUser,
+    session: _Session,
+    storage: _Store,
 ) -> list[schemas.ImageOut]:
-    await owned_project(session, user, project_id)
+    await _owned_project(session, user, project_id)
     rows: list[tuple[ImageRow, bytes]] = []
     for f in files:
         data = await f.read()
         try:
-            width, height, fmt = await asyncio.to_thread(probe_image, data)
+            width, height, fmt = await asyncio.to_thread(_probe_image, data)
         except UnidentifiedImageError:
             raise HTTPException(400, f"{f.filename} is not a valid image") from None
         row = ImageRow(
@@ -267,9 +268,9 @@ async def upload_images(
 
 @router.get("/projects/{project_id}/images", response_model=list[schemas.ImageOut])
 async def list_images(
-    project_id: int, user: CurrentUser, session: Session
+    project_id: int, user: _CurrentUser, session: _Session
 ) -> list[schemas.ImageOut]:
-    await owned_project(session, user, project_id)
+    await _owned_project(session, user, project_id)
     counts = (
         select(AnnotationRow.image_id, func.count().label("n"))
         .group_by(AnnotationRow.image_id)
@@ -295,9 +296,9 @@ async def list_images(
 
 @router.get("/images/{image_id}/content")
 async def image_content(
-    image_id: int, user: CurrentUser, session: Session, storage: Store
+    image_id: int, user: _CurrentUser, session: _Session, storage: _Store
 ) -> Response:
-    image = await owned_image(session, user, image_id)
+    image = await _owned_image(session, user, image_id)
     return Response(
         await asyncio.to_thread(storage.get, image.storage_key),
         media_type=image.content_type,
@@ -312,10 +313,23 @@ async def image_content(
     "/images/{image_id}/annotations", response_model=list[schemas.AnnotationOut]
 )
 async def get_annotations(
-    image_id: int, user: CurrentUser, session: Session
-) -> list[AnnotationRow]:
-    image = await owned_image(session, user, image_id, annotations=True)
-    return list(image.annotations)
+    image_id: int, user: _CurrentUser, session: _Session
+) -> Sequence[Any]:
+    await _owned_image(session, user, image_id)
+    # Column rows instead of ORM entities: no per-row identity/state overhead.
+    rows = await session.execute(
+        select(
+            AnnotationRow.id,
+            AnnotationRow.class_id,
+            AnnotationRow.x,
+            AnnotationRow.y,
+            AnnotationRow.w,
+            AnnotationRow.h,
+        )
+        .where(AnnotationRow.image_id == image_id)
+        .order_by(AnnotationRow.id)
+    )
+    return rows.all()
 
 
 @router.put(
@@ -324,10 +338,10 @@ async def get_annotations(
 async def replace_annotations(
     image_id: int,
     body: list[schemas.AnnotationIn],
-    user: CurrentUser,
-    session: Session,
-) -> list[AnnotationRow]:
-    image = await owned_image(session, user, image_id)
+    user: _CurrentUser,
+    session: _Session,
+) -> Sequence[Any]:
+    image = await _owned_image(session, user, image_id)
     wanted = {a.class_id for a in body}
     valid = set(
         await session.scalars(
@@ -336,7 +350,7 @@ async def replace_annotations(
             )
         )
     )
-    new: list[AnnotationRow] = []
+    new: list[dict[str, Any]] = []
     for a in body:
         if a.class_id not in valid:
             raise HTTPException(422, f"unknown class_id {a.class_id}")
@@ -345,21 +359,66 @@ async def replace_annotations(
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
         new.append(
-            AnnotationRow(
-                image_id=image_id,
-                class_id=a.class_id,
-                x=box.x,
-                y=box.y,
-                w=box.w,
-                h=box.h,
-            )
+            {
+                "image_id": image_id,
+                "class_id": a.class_id,
+                "x": box.x,
+                "y": box.y,
+                "w": box.w,
+                "h": box.h,
+            }
         )
     await session.execute(
         delete(AnnotationRow).where(AnnotationRow.image_id == image_id)
     )
-    session.add_all(new)
+    created: Sequence[Any] = []
+    if new:
+        # One batched INSERT ... RETURNING, bypassing the ORM unit of work.
+        result = await session.execute(
+            insert(AnnotationRow).returning(
+                AnnotationRow.id,
+                AnnotationRow.class_id,
+                AnnotationRow.x,
+                AnnotationRow.y,
+                AnnotationRow.w,
+                AnnotationRow.h,
+                sort_by_parameter_order=True,
+            ),
+            new,
+        )
+        created = result.all()
     await session.commit()
-    return new
+    return created
+
+
+def _build_zip(
+    fmt: str,
+    filenames: Sequence[str],
+    blobs: Sequence[bytes],
+    images: Sequence[AnnotatedImage],
+    class_names: Sequence[str],
+) -> bytes:
+    """Build the export archive (runs in a worker thread).
+
+    Images are already compressed (PNG/JPEG), so they are STOREd; only the
+    small text files are DEFLATEd.
+    """
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, blob in zip(filenames, blobs, strict=True):
+            z.writestr(f"images/{name}", blob, compress_type=zipfile.ZIP_STORED)
+        if fmt == "coco":
+            z.writestr("annotations.json", to_coco(images, class_names))
+        elif fmt == "yolo":
+            z.writestr("classes.txt", "".join(f"{n}\n" for n in class_names))
+            for img in images:
+                z.writestr(
+                    f"labels/{stem(img.file_name)}.txt", to_yolo_txt(img, class_names)
+                )
+        else:
+            for img in images:
+                z.writestr(f"annotations/{stem(img.file_name)}.xml", to_voc_xml(img))
+    return buf.getvalue()
 
 
 # --- export -------------------------------------------------------------------------
@@ -369,12 +428,12 @@ async def replace_annotations(
 async def export_project(
     project_id: int,
     format: Literal["coco", "yolo", "voc"],
-    user: CurrentUser,
-    session: Session,
-    storage: Store,
+    user: _CurrentUser,
+    session: _Session,
+    storage: _Store,
 ) -> Response:
-    await owned_project(session, user, project_id)
-    classes = await project_classes(session, project_id)
+    await _owned_project(session, user, project_id)
+    classes = await _project_classes(session, project_id)
     names = {c.id: c.name for c in classes}
     class_names = [c.name for c in classes]
     rows = (
@@ -382,41 +441,36 @@ async def export_project(
             select(ImageRow)
             .where(ImageRow.project_id == project_id)
             .order_by(ImageRow.id)
-            .options(selectinload(ImageRow.annotations))
         )
     ).all()
-    images = [
-        AnnotatedImage(
-            r.filename,
-            r.width,
-            r.height,
-            [
-                Annotation(names[a.class_id], Box(a.x, a.y, a.w, a.h))
-                for a in r.annotations
-            ],
+    # Column tuples, not ORM entities: ~100k annotations stay cheap.
+    by_image: defaultdict[int, list[Annotation]] = defaultdict(list)
+    ann_rows = await session.execute(
+        select(
+            AnnotationRow.image_id,
+            AnnotationRow.class_id,
+            AnnotationRow.x,
+            AnnotationRow.y,
+            AnnotationRow.w,
+            AnnotationRow.h,
         )
-        for r in rows
+        .join(ImageRow, ImageRow.id == AnnotationRow.image_id)
+        .where(ImageRow.project_id == project_id)
+        .order_by(AnnotationRow.id)
+    )
+    for image_id, class_id, x, y, w, h in ann_rows:
+        by_image[image_id].append(Annotation(names[class_id], Box(x, y, w, h)))
+    images = [
+        AnnotatedImage(r.filename, r.width, r.height, by_image[r.id]) for r in rows
     ]
     blobs = await asyncio.gather(
         *(asyncio.to_thread(storage.get, r.storage_key) for r in rows)
     )
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for r, blob in zip(rows, blobs, strict=True):
-            z.writestr(f"images/{r.filename}", blob)
-        if format == "coco":
-            z.writestr("annotations.json", to_coco(images, class_names))
-        elif format == "yolo":
-            z.writestr("classes.txt", "".join(f"{n}\n" for n in class_names))
-            for img in images:
-                z.writestr(
-                    f"labels/{stem(img.file_name)}.txt", to_yolo_txt(img, class_names)
-                )
-        else:
-            for img in images:
-                z.writestr(f"annotations/{stem(img.file_name)}.xml", to_voc_xml(img))
+    payload = await asyncio.to_thread(
+        _build_zip, format, [r.filename for r in rows], blobs, images, class_names
+    )
     return Response(
-        buf.getvalue(),
+        payload,
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="export-{format}.zip"'},
     )

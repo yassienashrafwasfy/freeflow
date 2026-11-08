@@ -63,3 +63,30 @@ async def test_export_unknown_format(
     pid = await labelled(client, auth)
     r = await client.get(f"/api/projects/{pid}/export?format=bogus", headers=auth)
     assert r.status_code == 422
+
+
+async def test_export_stores_images_and_deflates_text(
+    client: httpx.AsyncClient, auth: dict[str, str]
+) -> None:
+    pid = await labelled(client, auth)
+    r = await client.get(f"/api/projects/{pid}/export?format=coco", headers=auth)
+    z = unzip(r.content)
+    assert z.getinfo("images/i0.png").compress_type == zipfile.ZIP_STORED
+    assert z.getinfo("annotations.json").compress_type == zipfile.ZIP_DEFLATED
+    assert z.testzip() is None
+
+
+async def test_annotation_order_and_ids_are_stable(
+    client: httpx.AsyncClient, auth: dict[str, str]
+) -> None:
+    pid, cid = await setup_project(client, auth)
+    img = (await upload(client, auth, pid, 1))[0]
+    boxes = [{"class_id": cid, "x": i, "y": i, "w": 10, "h": 10} for i in range(30)]
+    put = await client.put(
+        f"/api/images/{img['id']}/annotations", json=boxes, headers=auth
+    )
+    got = await client.get(f"/api/images/{img['id']}/annotations", headers=auth)
+    assert put.json() == got.json()
+    assert [a["x"] for a in got.json()] == [float(i) for i in range(30)]
+    ids = [a["id"] for a in got.json()]
+    assert ids == sorted(ids)

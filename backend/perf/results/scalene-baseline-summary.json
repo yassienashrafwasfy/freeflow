@@ -1,0 +1,286 @@
+{
+ "elapsed_s": 41.12307929992676,
+ "max_footprint_mb": 0,
+ "top_lines": [
+  {
+   "cpu": 1.6589271582912724,
+   "py": 0.0,
+   "c": 1.3596427526502,
+   "sys": 0.2992844056410723,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 1271,
+   "src": "data = self._compressor.compress(data)"
+  },
+  {
+   "cpu": 0.14890494657029787,
+   "py": 0.0,
+   "c": 0.09915556637110355,
+   "sys": 0.04974938019919432,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 1273,
+   "src": "self._fileobj.write(data)"
+  },
+  {
+   "cpu": 0.01592827647002696,
+   "py": 0.0,
+   "c": 0.01341585568449829,
+   "sys": 0.0025124207855286695,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 1269,
+   "src": "self._crc = crc32(data, self._crc)"
+  },
+  {
+   "cpu": 0.013975434838899329,
+   "py": 0.0,
+   "c": 0.005249329683384624,
+   "sys": 0.008726105155514705,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/concurrent/futures/thread.py",
+   "line": 93,
+   "src": "work_item.run()"
+  },
+  {
+   "cpu": 0.00982445783826916,
+   "py": 0.0,
+   "c": 0.008771729708397222,
+   "sys": 0.0010527281298719395,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/concurrent/futures/thread.py",
+   "line": 179,
+   "src": "self._work_queue.put(w)"
+  },
+  {
+   "cpu": 0.009214309038203812,
+   "py": 0.0,
+   "c": 0.005372697565478836,
+   "sys": 0.0038416114727249763,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 1285,
+   "src": "self._fileobj.write(buf)"
+  },
+  {
+   "cpu": 0.007977433589446924,
+   "py": 0.0,
+   "c": 0.00620467056956983,
+   "sys": 0.0017727630198770942,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 1283,
+   "src": "buf = self._compressor.flush()"
+  },
+  {
+   "cpu": 0.006926205007398788,
+   "py": 0.00016744939483768397,
+   "c": 0.0010295060110882292,
+   "sys": 0.005729249601472875,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 1548,
+   "src": "def namelist(self):"
+  },
+  {
+   "cpu": 0.004251027498305741,
+   "py": 0.0,
+   "c": 0.004251027498305741,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 793,
+   "src": "return zlib.compressobj(zlib.Z_DEFAULT_COMPRESSION, zlib.DEFLATED, -15)"
+  },
+  {
+   "cpu": 0.002383016074957581,
+   "py": 0.0003470858501741413,
+   "c": 0.0012617164057149616,
+   "sys": 0.000774213819068478,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2015,
+   "src": "def __del__(self):"
+  },
+  {
+   "cpu": 0.0013288469004893615,
+   "py": 0.0012755398773339611,
+   "c": 5.330702315540038e-05,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 770,
+   "src": "def _check_compression(compression):"
+  },
+  {
+   "cpu": 0.0012544866695411642,
+   "py": 0.0,
+   "c": 0.0012544866695411642,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 1949,
+   "src": "zinfo = ZipInfo(filename=zinfo_or_arcname,"
+  },
+  {
+   "cpu": 0.0010658473319469875,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0010658473319469875,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 526,
+   "src": "header = struct.pack(structFileHeader, stringFileHeader,"
+  },
+  {
+   "cpu": 0.0009503322250716272,
+   "py": 0.0009503322250716272,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 1883,
+   "src": "def _writecheck(self, zinfo):"
+  },
+  {
+   "cpu": 0.000796398221304966,
+   "py": 0.000796398221304966,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 789,
+   "src": "def _get_compressor(compress_type, compresslevel=None):"
+  },
+  {
+   "cpu": 0.0005611472059895805,
+   "py": 0.0,
+   "c": 0.0005611472059895805,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 1766,
+   "src": "self.fp.seek(self.start_dir)"
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2391,
+   "src": ")"
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2390,
+   "src": "CompleteDirs,  # noqa: F401"
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2389,
+   "src": "# used privately for tests"
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2388,
+   "src": ""
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2387,
+   "src": "Path,"
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2386,
+   "src": "from ._path import (  # noqa: E402"
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2385,
+   "src": ""
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2384,
+   "src": ""
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2383,
+   "src": "addToZip(zf, path, zippath)"
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2382,
+   "src": "zippath = ''"
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2381,
+   "src": "if zippath in ('', os.curdir, os.pardir):"
+  },
+  {
+   "cpu": 0.0,
+   "py": 0.0,
+   "c": 0.0,
+   "sys": 0.0,
+   "malloc_mb": 0.0,
+   "file": "/home/yaso/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/zipfile/__init__.py",
+   "line": 2380,
+   "src": "zippath = os.path.basename(os.path.dirname(path))"
+  }
+ ]
+}

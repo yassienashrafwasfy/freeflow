@@ -1,0 +1,80 @@
+{
+  "runs": 3,
+  "note": "per-op median across runs",
+  "wall_s": 22.9,
+  "peak_rss_mib": 556,
+  "ops": {
+    "register": {
+      "p50_ms": 89.88,
+      "p95_ms": 126.74,
+      "total_ms": 454.0,
+      "n": 5
+    },
+    "login": {
+      "p50_ms": 70.13,
+      "p95_ms": 80.34,
+      "total_ms": 354.9,
+      "n": 5
+    },
+    "login_x4_concurrent": {
+      "p50_ms": 259.31,
+      "p95_ms": 259.31,
+      "total_ms": 259.3,
+      "n": 1
+    },
+    "loop_lag_max_during_login": {
+      "p50_ms": 105.85,
+      "p95_ms": 105.85,
+      "total_ms": 105.9,
+      "n": 1
+    },
+    "upload_100_images": {
+      "p50_ms": 158.7,
+      "p95_ms": 229.39,
+      "total_ms": 527.9,
+      "n": 3
+    },
+    "list_images": {
+      "p50_ms": 16.36,
+      "p95_ms": 20.58,
+      "total_ms": 170.8,
+      "n": 10
+    },
+    "replace_annotations_200": {
+      "p50_ms": 36.13,
+      "p95_ms": 72.27,
+      "total_ms": 4479.4,
+      "n": 100
+    },
+    "get_annotations_200": {
+      "p50_ms": 13.29,
+      "p95_ms": 23.04,
+      "total_ms": 750.4,
+      "n": 50
+    },
+    "image_content": {
+      "p50_ms": 9.15,
+      "p95_ms": 12.86,
+      "total_ms": 971.6,
+      "n": 100
+    },
+    "export_coco": {
+      "p50_ms": 1624.44,
+      "p95_ms": 1944.84,
+      "total_ms": 5350.0,
+      "n": 3
+    },
+    "export_yolo": {
+      "p50_ms": 1495.55,
+      "p95_ms": 1540.1,
+      "total_ms": 4526.9,
+      "n": 3
+    },
+    "export_voc": {
+      "p50_ms": 1532.67,
+      "p95_ms": 1668.55,
+      "total_ms": 4710.3,
+      "n": 3
+    }
+  }
+}
