@@ -8,7 +8,18 @@ from collections import defaultdict
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Path,
+    Request,
+    Response,
+    Security,
+    UploadFile,
+)
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
@@ -28,6 +39,9 @@ from freeflow.security import hash_password, make_token, read_token, verify_pass
 from freeflow.storage import Storage
 
 router = APIRouter()
+
+# Primary keys are int32: larger path ids can never exist (and overflow asyncpg).
+_Id = Annotated[int, Path(ge=1, le=schemas.INT32_MAX)]
 
 
 def stem(name: str) -> str:
@@ -61,7 +75,37 @@ def _get_storage(request: Request) -> Storage:
 _Store = Annotated[Storage, Depends(_get_storage)]
 
 
-async def current_user(request: Request, session: _Session) -> User:
+# auto_error=False: a missing/malformed header must yield our own 401 body.
+_bearer = HTTPBearer(
+    scheme_name="BearerAuth",
+    bearerFormat="JWT",
+    description="Access token from `POST /api/auth/login`.",
+    auto_error=False,
+)
+
+
+def _responses(*codes: int) -> dict[int | str, dict[str, Any]]:
+    """OpenAPI ``responses`` entries for the given error status codes."""
+    return {c: {"model": schemas.ErrorOut, "description": _ERRORS[c]} for c in codes}
+
+
+_ERRORS = {
+    400: "Undecodable request body, or uploaded file is not a valid image",
+    401: "Missing, invalid or expired bearer token (or bad credentials)",
+    404: "Resource does not exist or belongs to another user",
+    409: "Conflicts with an existing resource",
+}
+_AUTHED = _responses(401)
+_BINARY = {"schema": {"type": "string", "format": "binary"}}
+
+
+async def current_user(
+    request: Request,
+    session: _Session,
+    _credentials: Annotated[HTTPAuthorizationCredentials | None, Security(_bearer)],
+) -> User:
+    # ``_bearer`` only feeds OpenAPI (Authorize lock); parsing stays strict:
+    # exactly "Bearer <token>", case-sensitive, single space.
     header = request.headers.get("authorization", "")
     token = header.removeprefix("Bearer ") if header.startswith("Bearer ") else ""
     settings = request.app.state.settings
@@ -78,7 +122,15 @@ _CurrentUser = Annotated[User, Depends(current_user)]
 # --- auth -----------------------------------------------------------------
 
 
-@router.post("/auth/register", status_code=201, response_model=schemas.UserOut)
+@router.post(
+    "/auth/register",
+    status_code=201,
+    response_model=schemas.UserOut,
+    tags=["auth"],
+    summary="Register a new user",
+    operation_id="register_user",
+    responses=_responses(400, 409),
+)
 async def register(body: schemas.Credentials, session: _Session) -> User:
     # argon2 is deliberately slow (~100 ms): keep it off the event loop.
     hashed = await asyncio.to_thread(hash_password, body.password)
@@ -91,7 +143,14 @@ async def register(body: schemas.Credentials, session: _Session) -> User:
     return user
 
 
-@router.post("/auth/login", response_model=schemas.TokenOut)
+@router.post(
+    "/auth/login",
+    response_model=schemas.TokenOut,
+    tags=["auth"],
+    summary="Log in and obtain an access token",
+    operation_id="login",
+    responses=_responses(400, 401),
+)
 async def login(
     body: schemas.Credentials, session: _Session, request: Request
 ) -> schemas.TokenOut:
@@ -106,7 +165,14 @@ async def login(
     )
 
 
-@router.get("/auth/me", response_model=schemas.UserOut)
+@router.get(
+    "/auth/me",
+    response_model=schemas.UserOut,
+    tags=["auth"],
+    summary="Get the current user",
+    operation_id="get_current_user",
+    responses=_AUTHED,
+)
 async def me(user: _CurrentUser) -> User:
     return user
 
@@ -138,7 +204,15 @@ async def _owned_image(session: AsyncSession, user: User, image_id: int) -> Imag
 # --- projects & classes -------------------------------------------------------
 
 
-@router.post("/projects", status_code=201, response_model=schemas.ProjectOut)
+@router.post(
+    "/projects",
+    status_code=201,
+    response_model=schemas.ProjectOut,
+    tags=["projects"],
+    summary="Create a project",
+    operation_id="create_project",
+    responses=_responses(400, 401),
+)
 async def create_project(
     body: schemas.ProjectIn, user: _CurrentUser, session: _Session
 ) -> Project:
@@ -148,7 +222,14 @@ async def create_project(
     return project
 
 
-@router.get("/projects", response_model=list[schemas.ProjectOut])
+@router.get(
+    "/projects",
+    response_model=list[schemas.ProjectOut],
+    tags=["projects"],
+    summary="List the current user's projects",
+    operation_id="list_projects",
+    responses=_AUTHED,
+)
 async def list_projects(user: _CurrentUser, session: _Session) -> list[Project]:
     rows = await session.scalars(
         select(Project).where(Project.owner_id == user.id).order_by(Project.id)
@@ -165,19 +246,32 @@ async def _project_classes(session: AsyncSession, project_id: int) -> list[Label
     return list(rows)
 
 
-@router.get("/projects/{project_id}/classes", response_model=list[schemas.ClassOut])
+@router.get(
+    "/projects/{project_id}/classes",
+    response_model=list[schemas.ClassOut],
+    tags=["classes"],
+    summary="List a project's label classes",
+    operation_id="list_classes",
+    responses=_responses(401, 404),
+)
 async def list_classes(
-    project_id: int, user: _CurrentUser, session: _Session
+    project_id: _Id, user: _CurrentUser, session: _Session
 ) -> list[LabelClass]:
     await _owned_project(session, user, project_id)
     return await _project_classes(session, project_id)
 
 
 @router.post(
-    "/projects/{project_id}/classes", status_code=201, response_model=schemas.ClassOut
+    "/projects/{project_id}/classes",
+    status_code=201,
+    response_model=schemas.ClassOut,
+    tags=["classes"],
+    summary="Create a label class",
+    operation_id="create_class",
+    responses=_responses(400, 401, 404, 409),
 )
 async def create_class(
-    project_id: int, body: schemas.ClassIn, user: _CurrentUser, session: _Session
+    project_id: _Id, body: schemas.ClassIn, user: _CurrentUser, session: _Session
 ) -> LabelClass:
     await _owned_project(session, user, project_id)
     last = await session.scalar(
@@ -198,9 +292,16 @@ async def create_class(
     return cls
 
 
-@router.delete("/projects/{project_id}/classes/{class_id}", status_code=204)
+@router.delete(
+    "/projects/{project_id}/classes/{class_id}",
+    status_code=204,
+    tags=["classes"],
+    summary="Delete a label class",
+    operation_id="delete_class",
+    responses=_responses(401, 404),
+)
 async def delete_class(
-    project_id: int, class_id: int, user: _CurrentUser, session: _Session
+    project_id: _Id, class_id: _Id, user: _CurrentUser, session: _Session
 ) -> Response:
     await _owned_project(session, user, project_id)
     position = await session.scalar(
@@ -226,10 +327,14 @@ async def delete_class(
     "/projects/{project_id}/images",
     status_code=201,
     response_model=list[schemas.ImageOut],
+    tags=["images"],
+    summary="Upload images (multipart)",
+    operation_id="upload_images",
+    responses=_responses(400, 401, 404),
 )
 async def upload_images(
-    project_id: int,
-    files: list[UploadFile],
+    project_id: _Id,
+    files: Annotated[list[UploadFile], File(min_length=1)],
     user: _CurrentUser,
     session: _Session,
     storage: _Store,
@@ -266,9 +371,16 @@ async def upload_images(
     ]
 
 
-@router.get("/projects/{project_id}/images", response_model=list[schemas.ImageOut])
+@router.get(
+    "/projects/{project_id}/images",
+    response_model=list[schemas.ImageOut],
+    tags=["images"],
+    summary="List a project's images",
+    operation_id="list_images",
+    responses=_responses(401, 404),
+)
 async def list_images(
-    project_id: int, user: _CurrentUser, session: _Session
+    project_id: _Id, user: _CurrentUser, session: _Session
 ) -> list[schemas.ImageOut]:
     await _owned_project(session, user, project_id)
     counts = (
@@ -294,9 +406,22 @@ async def list_images(
     ]
 
 
-@router.get("/images/{image_id}/content")
+@router.get(
+    "/images/{image_id}/content",
+    tags=["images"],
+    summary="Download the original image bytes",
+    operation_id="get_image_content",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The stored image",
+            "content": {"image/*": _BINARY},
+        },
+        **_responses(401, 404),
+    },
+)
 async def image_content(
-    image_id: int, user: _CurrentUser, session: _Session, storage: _Store
+    image_id: _Id, user: _CurrentUser, session: _Session, storage: _Store
 ) -> Response:
     image = await _owned_image(session, user, image_id)
     return Response(
@@ -310,10 +435,15 @@ async def image_content(
 
 
 @router.get(
-    "/images/{image_id}/annotations", response_model=list[schemas.AnnotationOut]
+    "/images/{image_id}/annotations",
+    response_model=list[schemas.AnnotationOut],
+    tags=["annotations"],
+    summary="List an image's annotations",
+    operation_id="get_annotations",
+    responses=_responses(401, 404),
 )
 async def get_annotations(
-    image_id: int, user: _CurrentUser, session: _Session
+    image_id: _Id, user: _CurrentUser, session: _Session
 ) -> Sequence[Any]:
     await _owned_image(session, user, image_id)
     # Column rows instead of ORM entities: no per-row identity/state overhead.
@@ -333,10 +463,21 @@ async def get_annotations(
 
 
 @router.put(
-    "/images/{image_id}/annotations", response_model=list[schemas.AnnotationOut]
+    "/images/{image_id}/annotations",
+    response_model=list[schemas.AnnotationOut],
+    tags=["annotations"],
+    summary="Replace an image's annotations",
+    operation_id="replace_annotations",
+    responses={
+        **_responses(400, 401, 404),
+        422: {
+            "model": schemas.ValidationErrorOut | schemas.ErrorOut,
+            "description": "Malformed body (list) or semantically invalid box/class",
+        },
+    },
 )
 async def replace_annotations(
-    image_id: int,
+    image_id: _Id,
     body: schemas.AnnotationsIn,
     user: _CurrentUser,
     session: _Session,
@@ -424,9 +565,28 @@ def _build_zip(
 # --- export -------------------------------------------------------------------------
 
 
-@router.get("/projects/{project_id}/export")
+@router.get(
+    "/projects/{project_id}/export",
+    tags=["export"],
+    summary="Export a project as a COCO, YOLO or VOC zip",
+    operation_id="export_project",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Zip archive with images and annotations",
+            "content": {"application/zip": _BINARY},
+            "headers": {
+                "Content-Disposition": {
+                    "description": "attachment; filename=export-<format>.zip",
+                    "schema": {"type": "string"},
+                }
+            },
+        },
+        **_responses(401, 404),
+    },
+)
 async def export_project(
-    project_id: int,
+    project_id: _Id,
     format: Literal["coco", "yolo", "voc"],
     user: _CurrentUser,
     session: _Session,

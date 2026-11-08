@@ -210,3 +210,69 @@ async def test_healthz_in_openapi_with_model(client: httpx.AsyncClient) -> None:
     ref = op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
     assert ref.endswith("/HealthOut")
     assert spec["components"]["schemas"]["HealthOut"]["required"] == ["status"]
+
+
+# --- regressions found by schemathesis: unserialisable echoed input ------------
+
+
+@pytest.mark.parametrize(
+    ("content", "ctype"),
+    [
+        (b'{"email": "a@b.co", "password": "pw-12345678"}', "text/plain"),
+        (b"\xff\xfe\x00", "application/octet-stream"),
+    ],
+)
+async def test_non_json_body_is_422_not_500(
+    client: httpx.AsyncClient, content: bytes, ctype: str
+) -> None:
+    r = await client.post(
+        "/api/auth/register", content=content, headers={"content-type": ctype}
+    )
+    assert r.status_code == 422
+    assert isinstance(r.json()["detail"][0]["input"], str)
+
+
+def test_json_safe_stringifies_exotic_ctx_values() -> None:
+    from freeflow.main import _json_safe
+
+    err = {"type": "x", "ctx": {"error": ValueError("boom"), "n": 1}}
+    assert _json_safe(err)["ctx"] == {"error": "boom", "n": 1}
+
+
+# --- regressions found by schemathesis: NUL bytes / int32 ids -----------------
+
+
+@pytest.mark.parametrize("path", ["/api/projects", "/api/projects/{pid}/classes"])
+async def test_nul_in_names_is_422_not_500(
+    client: httpx.AsyncClient, auth: dict[str, str], path: str
+) -> None:
+    pid, _ = await setup_project(client, auth)
+    r = await client.post(path.format(pid=pid), json={"name": "a\x00b"}, headers=auth)
+    assert r.status_code == 422
+    assert _loc(r) == ["body", "name"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/projects/{n}/classes",
+        "/api/projects/{n}/images",
+        "/api/projects/{n}/export?format=coco",
+        "/api/images/{n}/content",
+        "/api/images/{n}/annotations",
+    ],
+)
+async def test_ids_beyond_int32_are_422_not_500(
+    client: httpx.AsyncClient, auth: dict[str, str], path: str
+) -> None:
+    r = await client.get(path.format(n=2**63), headers=auth)
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["type"] == "less_than_equal"
+
+
+async def test_empty_upload_is_422(
+    client: httpx.AsyncClient, auth: dict[str, str]
+) -> None:
+    pid, _ = await setup_project(client, auth)
+    r = await client.post(f"/api/projects/{pid}/images", files=[], headers=auth)
+    assert r.status_code == 422

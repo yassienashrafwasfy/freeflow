@@ -1,14 +1,40 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 
 MAX_BOXES_PER_IMAGE = 5000
+INT32_MAX = 2**31 - 1
 
 _STRICT_IN = ConfigDict(extra="forbid")
 _STRICT_NAME_IN = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
+
+# PostgreSQL text cannot hold NUL: reject it as 422 (and say so in the spec)
+# instead of failing the INSERT with a 500.
+_NO_NUL = r"^[^\x00]*$"
+
 # EmailStr strips whitespace and lowercases only the domain; we lowercase it all.
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
+
+
+class ErrorOut(BaseModel):
+    """Body of every ``HTTPException`` the API raises."""
+
+    detail: str
+
+
+class ValidationErrorItem(BaseModel):
+    loc: list[str | int]
+    msg: str
+    type: str
+    input: Any = None
+    ctx: dict[str, Any] | None = None
+
+
+class ValidationErrorOut(BaseModel):
+    """Body of FastAPI's request-validation 422."""
+
+    detail: list[ValidationErrorItem]
 
 
 class HealthOut(BaseModel):
@@ -33,7 +59,7 @@ class TokenOut(BaseModel):
 
 class ProjectIn(BaseModel):
     model_config = _STRICT_NAME_IN
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=200, pattern=_NO_NUL)
 
 
 class ProjectOut(BaseModel):
@@ -44,7 +70,7 @@ class ProjectOut(BaseModel):
 
 class ClassIn(BaseModel):
     model_config = _STRICT_NAME_IN
-    name: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=100, pattern=_NO_NUL)
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
 
@@ -66,7 +92,7 @@ class ImageOut(BaseModel):
 
 class AnnotationIn(BaseModel):
     model_config = _STRICT_IN
-    class_id: int = Field(ge=0)
+    class_id: int = Field(ge=0, le=INT32_MAX)
     x: float = Field(allow_inf_nan=False)
     y: float = Field(allow_inf_nan=False)
     w: float = Field(gt=0, allow_inf_nan=False)

@@ -28,3 +28,9 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+      - id: openapi-contract
+        name: openapi contract (validate + snapshot)
+        entry: bash -c 'cd backend && uv run python scripts/check_openapi.py'
+        language: system
+        files: ^backend/(src/.*\.py|openapi\.json|scripts/check_openapi\.py|pyproject\.toml)$
+        pass_filenames: false

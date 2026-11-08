@@ -34,8 +34,7 @@ async def _ensure_database(name: str) -> None:
         await conn.close()
 
 
-@pytest.fixture(scope="session")
-def db_url() -> str:
+def worker_db_url() -> str:
     """Database URL private to this xdist worker.
 
     Without xdist (``master``) the shared default database is used, so mutmut
@@ -50,6 +49,11 @@ def db_url() -> str:
     name = f"freeflow_test_{worker_id}"
     asyncio.run(_ensure_database(name))
     return TEST_DB.rsplit("/", 1)[0] + "/" + name
+
+
+@pytest.fixture(scope="session")
+def db_url() -> str:
+    return worker_db_url()
 
 
 @pytest.fixture

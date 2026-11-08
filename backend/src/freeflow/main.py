@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-import math
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.metadata import version
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -17,18 +18,42 @@ from freeflow.schemas import HealthOut
 from freeflow.storage import S3Storage, Storage
 
 
+def _dumpable(value: object) -> bool:
+    try:
+        json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _as_text(value: object) -> str:
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
+
+
 def _json_safe(error: dict[str, Any]) -> dict[str, Any]:
-    """Echoed NaN/inf input is not JSON-serialisable: report it as text."""
-    value = error.get("input")
-    if isinstance(value, float) and not math.isfinite(value):
-        return {**error, "input": str(value)}
-    return error
+    """Echoed input/ctx (NaN, bytes, exceptions...) must not break serialisation."""
+    out = dict(error)
+    if "input" in out and not _dumpable(out["input"]):
+        out["input"] = _as_text(out["input"])
+    ctx = out.get("ctx")
+    if ctx is not None and not _dumpable(ctx):
+        out["ctx"] = {k: v if _dumpable(v) else _as_text(v) for k, v in ctx.items()}
+    return out
 
 
 async def _validation_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
     return JSONResponse({"detail": [_json_safe(e) for e in exc.errors()]}, 422)
+
+
+_DESCRIPTION = (
+    "Computer-vision dataset platform: fast manual labeling for object detection. "
+    "Authenticate with `POST /api/auth/login` and send the token as "
+    '`Authorization: Bearer <token>`. Every error body is `{"detail": ...}`.'
+)
 
 
 def create_app(
@@ -55,11 +80,22 @@ def create_app(
         yield
         await app.state.db.dispose()
 
-    app = FastAPI(title="freeflow", lifespan=lifespan)
+    app = FastAPI(
+        title="freeflow",
+        version=version("freeflow"),
+        description=_DESCRIPTION,
+        lifespan=lifespan,
+    )
     app.add_exception_handler(RequestValidationError, _validation_handler)  # type: ignore[arg-type]
     app.include_router(router, prefix="/api")
 
-    @app.get("/healthz", response_model=HealthOut, tags=["ops"])
+    @app.get(
+        "/healthz",
+        response_model=HealthOut,
+        tags=["ops"],
+        summary="Liveness probe",
+        operation_id="healthz",
+    )
     async def healthz() -> HealthOut:
         return HealthOut(status="ok")
 

@@ -35,6 +35,8 @@ dev = [
   "pytest-bdd>=9.0.1",
   "pytest-xdist>=3.8.0",
   "scalene>=2.4.0",
+  "openapi-spec-validator>=0.9.0",
+  "schemathesis>=4.33.1",
 ]
 
 [build-system]
