@@ -269,6 +269,7 @@ sortedcontainers==2.4.0
     # via hypothesis
 textual==8.2.8
     # via mutmut
+types-pyyaml==6.0.12.20261103
 types-s3transfer==0.19.3
     # via boto3-stubs
 typing-extensions==4.16.0

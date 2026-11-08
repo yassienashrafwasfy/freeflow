@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# End-to-end smoke test of the real stack: build, start, exercise the API with curl, tear down.
+# Usage: scripts/stack-smoke.sh [--keep] [-h|--help]
+#   --keep   leave the stack running afterwards (default: always tear down, deleting its volumes)
+# Flow: healthz, register, login, create project, create class, upload a generated PNG, annotate,
+# list images, export (coco, yolo, voc).
+# Uses its own compose project ($FREEFLOW_SMOKE_PROJECT, default "freeflow-smoke") with fresh
+# volumes so it never touches the data of the regular "freeflow" stack. Port 127.0.0.1:8000 must be
+# free. Secrets come from .env and are never printed.
+set -euo pipefail
+# shellcheck source=scripts/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+if wants_help "$@"; then print_help "${BASH_SOURCE[0]}"; exit 0; fi
+keep=0
+for a in "$@"; do
+  case "$a" in
+    --keep) keep=1 ;;
+    *) die "unknown option: $a (see --help)" ;;
+  esac
+done
+need docker curl python3
+[[ -f "$ROOT/.env" ]] || die ".env is missing: run scripts/setup.sh first"
+
+export FREEFLOW_STACK_PROJECT="${FREEFLOW_SMOKE_PROJECT:-freeflow-smoke}"
+base="http://127.0.0.1:8000"
+if curl -fsS --max-time 2 "$base/healthz" >/dev/null 2>&1; then
+  die "something already answers on $base (stop it first, e.g. scripts/stack-down.sh)"
+fi
+
+work="$(mktemp -d)"
+cleanup() {
+  local rc=$?
+  rm -rf "$work"
+  if ((keep)) && ((rc == 0)); then
+    info "stack left running (project $FREEFLOW_STACK_PROJECT)"
+  else
+    "$ROOT/scripts/stack-down.sh" --volumes >/dev/null 2>&1 || true
+    info "stack torn down"
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+"$ROOT/scripts/stack-up.sh" >/dev/null
+
+# jget <json> <python expression on d>
+jget() { python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$1" "$2"; }
+# api <expected status> <method> <path> [curl args...]; body goes to $work/out, echoes the body
+api() {
+  local want="$1" method="$2" path="$3"; shift 3
+  local code
+  code="$(curl -sS -o "$work/out" -w '%{http_code}' -X "$method" "$base$path" "$@")"
+  [[ "$code" == "$want" ]] || die "$method $path -> HTTP $code (expected $want): $(head -c 300 "$work/out")"
+  cat "$work/out"
+}
+ok() { printf '    ok  %s\n' "$*"; }
+
+step "smoke flow against $base"
+body="$(api 200 GET /healthz)"; [[ "$(jget "$body" 'd["status"]')" == ok ]] || die "healthz body: $body"
+ok "healthz"
+
+email="smoke-$(python3 -c 'import secrets; print(secrets.token_hex(6))')@example.com"
+password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')"
+creds="$(python3 -c 'import json,sys; print(json.dumps({"email": sys.argv[1], "password": sys.argv[2]}))' "$email" "$password")"
+json=(-H 'Content-Type: application/json')
+
+api 201 POST /api/auth/register "${json[@]}" -d "$creds" >/dev/null
+ok "register"
+body="$(api 200 POST /api/auth/login "${json[@]}" -d "$creds")"
+auth=(-H "Authorization: Bearer $(jget "$body" 'd["access_token"]')")
+ok "login"
+api 200 GET /api/auth/me "${auth[@]}" >/dev/null
+ok "me"
+
+body="$(api 201 POST /api/projects "${json[@]}" "${auth[@]}" -d '{"name":"smoke"}')"
+pid="$(jget "$body" 'd["id"]')"
+ok "create project $pid"
+body="$(api 201 POST "/api/projects/$pid/classes" "${json[@]}" "${auth[@]}" -d '{"name":"thing"}')"
+cid="$(jget "$body" 'd["id"]')"
+ok "create class $cid"
+
+python3 - "$work/img.png" <<'PY'
+import struct, sys, zlib
+
+def chunk(tag: bytes, data: bytes) -> bytes:
+    body = tag + data
+    return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+w, h = 64, 48
+rows = b"".join(
+    b"\x00" + b"".join(bytes([(x * 4) % 256, (y * 5) % 256, 128]) for x in range(w)) for y in range(h)
+)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+png += chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+open(sys.argv[1], "wb").write(png)
+PY
+body="$(api 201 POST "/api/projects/$pid/images" "${auth[@]}" -F "files=@$work/img.png;type=image/png")"
+iid="$(jget "$body" 'd[0]["id"]')"
+[[ "$(jget "$body" 'd[0]["width"]')" == 64 ]] || die "unexpected image size: $body"
+ok "upload image $iid (64x48)"
+
+anns="[{\"class_id\": $cid, \"x\": 5, \"y\": 6, \"w\": 20, \"h\": 10}]"
+body="$(api 200 PUT "/api/images/$iid/annotations" "${json[@]}" "${auth[@]}" -d "$anns")"
+[[ "$(jget "$body" 'len(d)')" == 1 ]] || die "annotation not stored: $body"
+ok "annotate"
+body="$(api 200 GET "/api/projects/$pid/images" "${auth[@]}")"
+[[ "$(jget "$body" 'd[0]["annotation_count"]')" == 1 ]] || die "annotation_count wrong: $body"
+ok "list images (annotation_count=1)"
+
+for fmt in coco yolo voc; do
+  api 200 GET "/api/projects/$pid/export?format=$fmt" "${auth[@]}" >"$work/$fmt.zip"
+  python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert z.namelist(), "empty zip"' "$work/$fmt.zip" \
+    || die "export $fmt is not a valid zip"
+  ok "export $fmt"
+done
+step "smoke test passed"

@@ -2,6 +2,13 @@
 # Security gate: lint Dockerfile, scan for leaked secrets, scan image for CVEs, audit image config.
 # Usage: scripts/scan.sh [image-tag]    (builds the image if it doesn't exist)
 set -euo pipefail
+if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
+  cat <<'USAGE'
+Security gate: lint Dockerfile, scan for leaked secrets, scan image for CVEs, audit image config.
+Usage: scripts/scan.sh [image-tag]    (builds the image if it doesn't exist)
+USAGE
+  exit 0
+fi
 cd "$(dirname "$0")/.."
 IMAGE="${1:-freeflow-app:scan}"
 

@@ -9,10 +9,12 @@ Feature: Per-user privacy
     And the project has the classes "cat"
     And the project has an image "a.png" of 200x100
 
+  # REQ: REQ-PRIV-001, REQ-PROJ-001
   Scenario: Other users do not see my projects
     Then "eve@x.co" sees no projects
     And "ann@x.co" sees 1 project
 
+  # REQ: REQ-PRIV-001
   Scenario Outline: Other users cannot touch my resources
     When "eve@x.co" tries to <action>
     Then the response status is 404

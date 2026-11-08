@@ -1,0 +1,213 @@
+# Curated requirement list. IDs are stable; never reuse one.
+# kind: functional (needs a BDD scenario) | non-functional (a test is enough).
+# tests: repo-relative path, optionally ::glob matching test names in that file.
+# operations: operationIds from backend/openapi.json. Every operation must appear once or more.
+# Scenarios link here with "# REQ: REQ-..." comments in the .feature files.
+requirements:
+  - id: REQ-AUTH-001
+    title: Account registration
+    story: As a new user I can register with an email and password so that I get my own workspace.
+    operations: [register_user]
+    tests:
+      - backend/tests/api/test_auth_api.py::test_register_login_me
+      - backend/tests/api/test_auth_api.py::test_duplicate_registration_conflicts
+      - backend/tests/api/test_auth_api.py::test_short_password_rejected
+      - backend/tests/api/test_auth_edges.py::test_register_conflict_detail_and_email_normalised
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/security.py]
+  - id: REQ-AUTH-002
+    title: Login with bearer token
+    story: As a registered user I can log in and receive a bearer token so that I can call the API.
+    operations: [login]
+    tests:
+      - backend/tests/api/test_auth_api.py::test_wrong_password_rejected
+      - backend/tests/api/test_auth_api.py::test_unknown_user_rejected
+      - backend/tests/api/test_auth_edges.py::test_login_*
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/security.py]
+  - id: REQ-AUTH-003
+    title: Current user and protected routes
+    story: As a user I can read my profile, and anonymous callers are turned away from private routes.
+    operations: [get_current_user]
+    tests:
+      - backend/tests/api/test_auth_api.py::test_protected_routes_need_token
+      - backend/tests/api/test_auth_edges.py::test_missing_header_detail
+      - backend/tests/api/test_auth_edges.py::test_valid_token_accepted
+    code: [backend/src/freeflow/api.py]
+  - id: REQ-PROJ-001
+    title: Create and list projects
+    story: As a user I can create projects and see my project list so that I can organise datasets.
+    operations: [create_project, list_projects]
+    tests:
+      - backend/tests/api/test_projects_api.py::test_create_and_list_projects
+      - frontend/src/components/App.test.tsx
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/db.py, frontend/src/components/App.tsx]
+  - id: REQ-CLASS-001
+    title: Label classes with hotkeys
+    story: As a labeler I can add named, coloured classes that get hotkeys 1-9 in creation order.
+    operations: [create_class, list_classes]
+    tests:
+      - backend/tests/api/test_projects_api.py::test_classes_crud_and_hotkey_order
+      - backend/tests/api/test_projects_api.py::test_duplicate_class_name_conflicts
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/db.py]
+  - id: REQ-CLASS-002
+    title: Delete a class
+    story: As a labeler I can delete a class; its boxes go with it and the remaining hotkeys stay contiguous.
+    operations: [delete_class]
+    tests:
+      - backend/tests/api/test_projects_api.py::test_delete_class_removes_its_annotations
+      - backend/tests/api/test_projects_api.py::test_delete_unknown_class_404_and_positions_compact
+      - backend/tests/api/test_db_efficiency.py::test_class_positions_stay_contiguous
+    code: [backend/src/freeflow/api.py]
+  - id: REQ-IMG-001
+    title: Image upload
+    story: As a labeler I can upload images to a project; non-images are rejected and nothing is stored.
+    operations: [upload_images]
+    tests:
+      - backend/tests/api/test_images_api.py::test_upload_reads_dimensions_and_lists_in_order
+      - backend/tests/api/test_images_api.py::test_non_image_upload_rejected
+      - backend/tests/api/test_schema_validation.py::test_empty_upload_is_422
+      - backend/tests/unit/test_storage.py
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/storage.py]
+  - id: REQ-IMG-002
+    title: List images and fetch their bytes
+    story: As a labeler I can list a project's images with annotation counts and download each image.
+    operations: [list_images, get_image_content]
+    tests:
+      - backend/tests/api/test_images_api.py::test_image_bytes_roundtrip
+      - backend/tests/api/test_images_api.py::test_upload_reads_dimensions_and_lists_in_order
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/storage.py]
+  - id: REQ-LBL-001
+    title: Annotation read and replace
+    story: As a labeler I can save the boxes of an image (replacing the previous set) and read them back.
+    operations: [get_annotations, replace_annotations]
+    tests:
+      - backend/tests/api/test_images_api.py::test_annotations_replace_roundtrip_and_count
+      - backend/tests/unit/test_geometry.py
+      - frontend/src/lib/labelState.test.ts
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/db.py, backend/src/freeflow/domain]
+  - id: REQ-LBL-002
+    title: Box validation and clamping
+    story: As a labeler, boxes that stick out of the image are clamped and degenerate boxes are rejected.
+    operations: []
+    tests:
+      - backend/tests/api/test_images_api.py::test_annotations_are_clamped_to_image
+      - backend/tests/api/test_images_api.py::test_invalid_annotations_rejected
+      - backend/tests/api/test_schema_validation.py::test_bad_box_rejected_by_schema
+    code: [backend/src/freeflow/domain, backend/src/freeflow/schemas.py]
+  - id: REQ-PRIV-001
+    title: Per-user isolation
+    story: As a user I only see my own data; other people's resources look nonexistent (404).
+    operations: []
+    tests:
+      - backend/tests/api/test_projects_api.py::test_projects_are_private_per_user
+      - backend/tests/api/test_images_api.py::test_images_private_per_user
+      - backend/tests/api/test_auth_edges.py::test_foreign_resources_404_with_detail
+      - backend/tests/api/test_auth_edges.py::test_class_of_other_project_cannot_be_deleted
+    code: [backend/src/freeflow/api.py]
+  - id: REQ-EXP-001
+    title: COCO export
+    story: As a data scientist I can export a project as a COCO JSON dataset in a zip.
+    operations: [export_project]
+    tests:
+      - backend/tests/api/test_export_api.py::test_export_coco
+      - backend/tests/unit/test_exporters.py::test_coco_*
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/domain]
+  - id: REQ-EXP-002
+    title: YOLO export
+    story: As a data scientist I can export a project as YOLO label files plus classes.txt.
+    operations: []
+    tests:
+      - backend/tests/api/test_export_api.py::test_export_yolo
+      - backend/tests/unit/test_exporters.py::test_yolo_*
+    code: [backend/src/freeflow/domain]
+  - id: REQ-EXP-003
+    title: Pascal VOC export
+    story: As a data scientist I can export a project as Pascal VOC XML annotations.
+    operations: []
+    tests:
+      - backend/tests/api/test_export_api.py::test_export_voc
+      - backend/tests/unit/test_exporters.py::test_voc_*
+    code: [backend/src/freeflow/domain]
+  - id: REQ-EXP-004
+    title: Unknown export formats rejected
+    story: As an API client I get a clear 422 when I ask for an export format that does not exist.
+    operations: []
+    tests:
+      - backend/tests/api/test_export_api.py::test_export_unknown_format
+    code: [backend/src/freeflow/api.py]
+  - id: REQ-UI-001
+    title: Browser login and project list
+    story: As a user I can log in from the browser and see my projects; failures show an error.
+    operations: []
+    tests:
+      - frontend/src/components/App.test.tsx
+      - frontend/tests/labeling.test.tsx
+    code: [frontend/src/components/App.tsx, frontend/src/lib/api.ts]
+  - id: REQ-UI-002
+    title: Fast keyboard-driven labeling
+    story: As a labeler I pick classes with number keys and draw boxes by dragging, with every change autosaved.
+    operations: []
+    tests:
+      - frontend/src/components/Labeler.test.tsx
+      - frontend/src/lib/keymap.test.ts
+      - frontend/src/lib/drag.test.ts
+      - frontend/src/lib/geometry.test.ts
+      - frontend/tests/labeling.test.tsx
+    code:
+      - frontend/src/components/Labeler.tsx
+      - frontend/src/lib/useLabeler.ts
+      - frontend/src/lib/keymap.ts
+      - frontend/src/lib/labelState.ts
+  - id: REQ-UI-003
+    title: Export links in the UI
+    story: As a user I can download COCO, YOLO or VOC exports from the project page.
+    operations: []
+    tests:
+      - frontend/tests/labeling.test.tsx
+      - frontend/src/lib/api.test.ts
+    code: [frontend/src/components/Labeler.tsx, frontend/src/lib/api.ts]
+  - id: REQ-OPS-001
+    title: Health endpoint
+    story: As an operator I can probe /healthz for liveness and wire it into container healthchecks.
+    kind: non-functional
+    operations: [healthz]
+    tests:
+      - backend/tests/api/test_static.py::test_health_endpoint
+      - backend/tests/api/test_auth_edges.py::test_healthz_exact
+    code: [backend/src/freeflow/main.py, docker-compose.yml]
+  - id: REQ-OPS-002
+    title: Query efficiency and connection pooling
+    story: As an operator I get constant query counts per request, indexed hot paths and a bounded pool.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_db_indexes.py
+      - backend/tests/api/test_db_efficiency.py
+    code: [backend/src/freeflow/db.py, backend/perf/QUERIES.md]
+  - id: REQ-OPS-003
+    title: Stable OpenAPI contract
+    story: As an API consumer I get a valid, documented OpenAPI spec that matches the committed snapshot.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/contract/test_snapshot.py
+      - backend/tests/contract/test_spec_complete.py
+      - backend/tests/contract/test_schemathesis.py
+    code: [backend/openapi.json, backend/src/freeflow/contract.py]
+  - id: REQ-SEC-001
+    title: Strict input validation
+    story: As an operator, malformed input (bad emails, unknown fields, NaN, NUL, huge ids) yields 422, never 500.
+    operations: []
+    tests:
+      - backend/tests/api/test_schema_validation.py
+    code: [backend/src/freeflow/schemas.py, backend/src/freeflow/main.py]
+  - id: REQ-SEC-002
+    title: Token hardening
+    story: As an operator, expired, forged or orphaned tokens and malformed Authorization headers are rejected with 401.
+    operations: []
+    tests:
+      - backend/tests/api/test_auth_edges.py::test_expired_token_rejected
+      - backend/tests/api/test_auth_edges.py::test_token_signed_with_other_secret_rejected
+      - backend/tests/api/test_auth_edges.py::test_token_for_deleted_user_rejected
+      - backend/tests/api/test_auth_edges.py::test_malformed_authorization_headers
+      - backend/tests/api/test_auth_edges.py::test_password_hashing_does_not_block_event_loop
+    code: [backend/src/freeflow/security.py, backend/src/freeflow/api.py]

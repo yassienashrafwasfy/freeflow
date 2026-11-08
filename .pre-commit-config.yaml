@@ -12,19 +12,19 @@ repos:
     hooks:
       - id: ruff
         name: ruff
-        entry: bash -c 'cd backend && uv run ruff check --fix'
+        entry: bash -c 'cd backend && uv run ruff check --fix . ../tools --config pyproject.toml'
         language: system
         types: [python]
         pass_filenames: false
       - id: black
         name: black
-        entry: bash -c 'cd backend && uv run black .'
+        entry: bash -c 'cd backend && uv run black . ../tools'
         language: system
         types: [python]
         pass_filenames: false
       - id: mypy
         name: mypy
-        entry: bash -c 'cd backend && uv run mypy src tests'
+        entry: bash -c 'cd backend && uv run mypy src tests ../tools'
         language: system
         types: [python]
         pass_filenames: false
@@ -62,4 +62,10 @@ repos:
         entry: bash -c 'cd frontend && npm run --silent check:api'
         language: system
         files: ^(backend/openapi\.json|frontend/(src/lib/api-types\.ts|scripts/check-api-types\.mjs))$
+        pass_filenames: false
+      - id: docs-fresh
+        name: generated docs freshness (docs/, scripts/gen-docs.sh --check)
+        entry: scripts/gen-docs.sh --check
+        language: system
+        files: ^(docs/|tools/docgen/|backend/(openapi\.json|src/freeflow/(db|config)\.py|tests/.*\.py)|frontend/(tests|src)/.*(\.feature|\.test\.tsx?)|docker-compose\.yml)
         pass_filenames: false

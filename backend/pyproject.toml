@@ -37,6 +37,8 @@ dev = [
   "scalene>=2.4.0",
   "openapi-spec-validator>=0.9.0",
   "schemathesis>=4.33.1",
+  "pyyaml>=6",
+  "types-pyyaml>=6",
 ]
 
 [build-system]
@@ -53,7 +55,7 @@ target-version = ["py312"]
 [tool.ruff]
 line-length = 88
 target-version = "py312"
-src = ["src", "tests"]
+src = ["src", "tests", "../tools"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "S", "C4", "SIM", "RUF", "ASYNC", "ANN"]
@@ -61,6 +63,7 @@ ignore = ["ANN401"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
+"../tools/**" = ["S101", "E501"]
 "perf/**" = ["S101", "S105", "S106", "S311", "E501", "E731", "B007", "C408", "SIM115", "ASYNC240", "RUF046", "RUF005", "S608", "C416"]
 "src/freeflow/config.py" = ["S105"]
 "src/freeflow/schemas.py" = ["S105"]
@@ -69,7 +72,7 @@ ignore = ["ANN401"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = "src"
+mypy_path = "src:../tools"
 
 [[tool.mypy.overrides]]
 module = ["asyncpg"]
@@ -78,6 +81,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+pythonpath = ["../tools"]
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--cov=freeflow --cov-report=term-missing --cov-fail-under=98"
 markers = [
@@ -97,4 +101,4 @@ source = ["freeflow"]
 [tool.mutmut]
 paths_to_mutate = ["src/freeflow/"]
 tests_dir = ["tests/"]
-pytest_add_cli_args = ["--no-cov", "-p", "no:cacheprovider", "-p", "no:xdist", "--ignore=tests/bdd"]
+pytest_add_cli_args = ["--no-cov", "-p", "no:cacheprovider", "-p", "no:xdist", "--ignore=tests/bdd", "--ignore=tests/tools"]

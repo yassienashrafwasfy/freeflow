@@ -1,0 +1,22 @@
+sequenceDiagram
+    actor U as Labeler
+    participant B as Browser (React SPA)
+    participant A as API (FastAPI)
+    participant P as Postgres
+    participant S as S3 / MinIO
+    U->>B: open image
+    B->>A: GET /api/images/{id}/content (Bearer token)
+    A->>P: check image belongs to user's project
+    A->>S: get object by storage_key
+    S-->>A: image bytes
+    A-->>B: image bytes
+    B->>A: GET /api/images/{id}/annotations
+    A->>P: SELECT annotations ORDER BY id
+    A-->>B: boxes
+    U->>B: press class key, drag a box
+    B->>B: update local state (undo stack)
+    B->>A: PUT /api/images/{id}/annotations (all boxes)
+    A->>P: BEGIN, validate classes, clamp boxes
+    A->>P: DELETE old annotations, INSERT new ones, COMMIT
+    A-->>B: saved boxes
+    B-->>U: saved indicator

@@ -1,0 +1,26 @@
+# Scripts
+
+All scripts are `bash` with `set -euo pipefail`, run from any directory, accept `-h|--help`, are
+idempotent and never print secrets. They are shellcheck-clean:
+`docker run --rm -v "$PWD:/mnt" koalaman/shellcheck:stable scripts/*.sh`.
+
+| Script | What it does |
+|---|---|
+| `setup.sh` | First-time setup: `uv sync`, `npm ci`, `pre-commit install`, create `.env` from `.env.example` with random JWT secret and passwords (existing `.env` is kept). |
+| `dev-up.sh` / `dev-down.sh` | Start/stop the dev Postgres (`docker-compose.dev.yml`, compose project `freeflow-dev`, `127.0.0.1:5433`); `dev-up.sh` waits until it accepts connections. |
+| `test.sh` | Backend `pytest -n 4` (starts the dev DB) and frontend vitest. Flags: `--backend`, `--frontend`, `-- <runner args>`. |
+| `check-all.sh` | Every gate: black, ruff, mypy, pytest, `npm run check`, OpenAPI contract, docs freshness. Flags: `--fast` (static checks only), `--backend`, `--frontend`. Prints a PASS/FAIL summary. |
+| `mutation.sh` | mutmut (single process) and Stryker under memory/CPU caps, without `ulimit -v` (breaks Node). Flags: `--backend`, `--frontend`. Slow. |
+| `gen-docs.sh` | Regenerate `docs/` (`tools/docgen`); `--check` fails when the docs are stale or traceability is broken. |
+| `gen-openapi.sh` | Rewrite `backend/openapi.json` from the live app. |
+| `export-requirements.sh` | Rewrite `backend/requirements*.txt` from `uv.lock`. |
+| `stack-up.sh` / `stack-down.sh` | Build and start / stop the production-like compose stack (project `freeflow`, app on `127.0.0.1:8000`). `stack-down.sh --volumes` also drops data. |
+| `stack-smoke.sh` | Starts an isolated stack (project `freeflow-smoke`, fresh volumes), runs a curl flow (healthz, register, login, project, class, PNG upload, annotate, export x3) and tears it down. `--keep` leaves it running. |
+| `health.sh` | Read-only: container health from `docker compose ps` plus `GET /healthz`. |
+| `scan.sh` | hadolint, gitleaks, trivy, dockle. |
+| `release-check.sh` | `check-all.sh`, then `scan.sh`, then `stack-smoke.sh`. |
+| `profile.sh` | Run any command under memory/CPU/time caps (not for Node). |
+| `lib.sh` | Helpers sourced by the other scripts. |
+
+Typical flow: `scripts/setup.sh && scripts/dev-up.sh && scripts/check-all.sh`.
+Documentation index: `docs/README.md`.

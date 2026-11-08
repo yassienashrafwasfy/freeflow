@@ -1,0 +1,7 @@
+flowchart LR
+    reg["Register and log in"] --> proj["Create a project"]
+    proj --> cls["Define classes (hotkeys 1-9)"]
+    cls --> up["Upload images"]
+    up --> label["Draw boxes with the keyboard (autosave)"]
+    label --> exp["Export COCO, YOLO or VOC zip"]
+    label -. "next image" .-> label

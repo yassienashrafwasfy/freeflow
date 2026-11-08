@@ -10,6 +10,7 @@ Feature: Dataset export
     And I draw a "cat" box at 20,10 sized 100x50
     And the project has an image "b.png" of 200x100
 
+  # REQ: REQ-EXP-001
   Scenario: COCO export
     When I export the project as "coco"
     Then the response status is 200
@@ -17,6 +18,7 @@ Feature: Dataset export
     And the COCO bbox of the first annotation is "[20, 10, 100, 50]"
     And the COCO categories are "cat, dog"
 
+  # REQ: REQ-EXP-002
   Scenario: YOLO export
     When I export the project as "yolo"
     Then the archive contains "classes.txt, labels/a.txt, labels/b.txt, images/a.png"
@@ -24,11 +26,13 @@ Feature: Dataset export
     And the archive file "labels/a.txt" reads "0 0.350000 0.350000 0.500000 0.500000"
     And the archive file "labels/b.txt" is empty
 
+  # REQ: REQ-EXP-003
   Scenario: Pascal VOC export
     When I export the project as "voc"
     Then the archive contains "annotations/a.xml, annotations/b.xml"
     And the archive file "annotations/a.xml" contains "<xmin>20</xmin>"
 
+  # REQ: REQ-EXP-004
   Scenario: Unknown formats are rejected
     When I export the project as "bogus"
     Then the response status is 422
