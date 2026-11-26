@@ -171,7 +171,7 @@ requirements:
     code: [backend/src/freeflow/domain/importers.py, backend/src/freeflow/domain/dataset.py]
   - id: REQ-IMP-004
     title: Export-import round trip
-    story: As a data scientist, exporting a project, importing it into a fresh project and exporting again yields identical files.
+    story: As a data scientist, exporting a project, importing it into a fresh project and exporting again yields identical files (YOLO text keeps 6 decimals, so a box that is not exact there can differ by one last digit once, then is stable).
     operations: []
     tests:
       - backend/tests/api/test_import_roundtrip.py

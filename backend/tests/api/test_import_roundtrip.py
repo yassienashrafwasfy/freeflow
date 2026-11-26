@@ -78,3 +78,45 @@ async def test_export_import_export_is_identical(
     a, b = files_of(first), files_of(second)
     assert a.keys() == b.keys()
     assert {k: (a[k], b[k]) for k in a if a[k] != b[k]} == {}
+
+
+async def test_yolo_text_precision_drifts_by_at_most_a_millionth_then_converges(
+    client: httpx.AsyncClient, auth: dict[str, str]
+) -> None:
+    """YOLO text has 6 decimals: 80/120 is not exact, so a box on the left/top edge
+    can come back one unit in the last place off, but the next cycle is stable."""
+    pid = await new_project(client, auth, "src")
+    cid = (
+        await client.post(
+            f"/api/projects/{pid}/classes", json={"name": "cat"}, headers=auth
+        )
+    ).json()["id"]
+    files = [("files", ("b.png", png_bytes(120, 80, "green"), "image/png"))]
+    image = (
+        await client.post(f"/api/projects/{pid}/images", files=files, headers=auth)
+    ).json()[0]
+    await client.put(
+        f"/api/images/{image['id']}/annotations",
+        json=[{"class_id": cid, "x": 0, "y": 0, "w": 80, "h": 40}],
+        headers=auth,
+    )
+
+    async def cycle(source: int) -> tuple[int, str]:
+        data = (
+            await client.get(f"/api/projects/{source}/export?format=yolo", headers=auth)
+        ).content
+        label = files_of(data)["labels/b.txt"].decode()
+        copy = await new_project(client, auth, "copy")
+        r = await import_zip(client, auth, copy, "yolo", data)
+        assert r.status_code == 201, r.text
+        return copy, label
+
+    second_project, first = await cycle(pid)
+    third_project, second = await cycle(second_project)
+    _, third = await cycle(third_project)
+    drift = max(
+        abs(float(a) - float(b))
+        for a, b in zip(first.split(), second.split(), strict=True)
+    )
+    assert drift <= 1.5e-6, (first, second)  # one last digit
+    assert second == third  # converged
