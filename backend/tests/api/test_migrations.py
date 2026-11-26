@@ -19,7 +19,7 @@ from freeflow.migrate import BASELINE, alembic_config, upgrade
 from freeflow.storage import MemoryStorage
 from tests.conftest import ADMIN_DB, PG_HOST, TEST_SECRET
 
-HEAD = "0002"
+HEAD = "0003"
 
 
 @pytest.fixture
@@ -137,3 +137,75 @@ async def test_create_schema_false_leaves_the_database_alone(scratch_url: str) -
         )
         == 0
     )
+
+
+async def test_0003_adds_splits_and_version_tables_and_keeps_data(
+    scratch_url: str,
+) -> None:
+    cfg = alembic_config(scratch_url)
+    await asyncio.to_thread(command.upgrade, cfg, "0002")
+    engine = create_async_engine(scratch_url)
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO users (email, password_hash) VALUES ('a@b.co', 'x')")
+        )
+        await conn.execute(
+            text("INSERT INTO projects (owner_id, name) VALUES (1, 'kept')")
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO images (project_id, filename, storage_key, content_type,"
+                " width, height) VALUES (1, 'a.png', 'k', 'image/png', 4, 4)"
+            )
+        )
+    await engine.dispose()
+    assert "split" not in await _columns(scratch_url, "images")
+
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+
+    assert "split" in await _columns(scratch_url, "images")
+    assert await _scalar(scratch_url, "SELECT split FROM images") is None
+    assert await _scalar(scratch_url, "SELECT version_seq FROM projects") == 0
+    for table in ("dataset_versions", "version_images", "version_annotations", "jobs"):
+        assert await _columns(scratch_url, table)
+    await asyncio.to_thread(command.check, cfg)
+
+
+async def test_0003_downgrade_drops_the_version_schema(scratch_url: str) -> None:
+    await asyncio.to_thread(upgrade, scratch_url)
+    await asyncio.to_thread(command.downgrade, alembic_config(scratch_url), "0002")
+    assert "split" not in await _columns(scratch_url, "images")
+    assert "version_seq" not in await _columns(scratch_url, "projects")
+    assert (
+        await _scalar(
+            scratch_url,
+            "SELECT count(*) FROM pg_tables WHERE tablename IN"
+            " ('dataset_versions', 'jobs', 'version_images')",
+        )
+        == 0
+    )
+    # and the upgrade is repeatable after a downgrade
+    await asyncio.to_thread(upgrade, scratch_url)
+    assert await _scalar(scratch_url, "SELECT version_num FROM alembic_version") == HEAD
+
+
+async def test_split_check_constraint_rejects_unknown_values(scratch_url: str) -> None:
+    await asyncio.to_thread(upgrade, scratch_url)
+    engine = create_async_engine(scratch_url)
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO users (email, password_hash) VALUES ('a@b.co', 'x')")
+        )
+        await conn.execute(
+            text("INSERT INTO projects (owner_id, name) VALUES (1, 'p')")
+        )
+    with pytest.raises(Exception, match="ck_images_split"):
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO images (project_id, filename, storage_key,"
+                    " content_type, width, height, split) VALUES"
+                    " (1, 'a', 'k', 'image/png', 1, 1, 'dev')"
+                )
+            )
+    await engine.dispose()

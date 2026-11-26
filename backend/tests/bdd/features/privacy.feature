@@ -29,3 +29,6 @@ Feature: Per-user privacy
       | export the project           |
       | import a dataset             |
       | add a class                  |
+      | assign the image to a split  |
+      | bulk assign splits           |
+      | read the split counts        |

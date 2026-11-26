@@ -413,13 +413,16 @@ async def list_images(
             ImageRow.width,
             ImageRow.height,
             n_annotations,
+            ImageRow.split,
         )
         .where(ImageRow.project_id == project_id)
         .order_by(ImageRow.id)
     )
     return [
-        schemas.ImageOut(id=id_, filename=name, width=w, height=h, annotation_count=n)
-        for id_, name, w, h, n in result.all()
+        schemas.ImageOut(
+            id=id_, filename=name, width=w, height=h, annotation_count=n, split=split
+        )
+        for id_, name, w, h, n, split in result.all()
     ]
 
 
@@ -736,6 +739,7 @@ async def _persist_import(
                 width=i.width,
                 height=i.height,
                 content_hash=i.sha256,
+                split=i.split,  # from the train/val/test folder the image was in
             )
             for i in fresh
         ]

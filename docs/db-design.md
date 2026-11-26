@@ -10,10 +10,18 @@ PostgreSQL 16, schema created by `Base.metadata.create_all` at app start-up (no 
 ```mermaid
 erDiagram
     users ||--o{ projects : "owner_id (CASCADE)"
+    projects ||--o{ dataset_versions : "project_id (CASCADE)"
     projects ||--o{ images : "project_id (CASCADE)"
     projects ||--o{ label_classes : "project_id (CASCADE)"
     images ||--o{ annotations : "image_id (CASCADE)"
     label_classes ||--o{ annotations : "class_id (CASCADE)"
+    dataset_versions ||--o{ jobs : "version_id (CASCADE)"
+    dataset_versions ||--o{ version_classes : "version_id (CASCADE)"
+    dataset_versions ||--o{ version_sources : "version_id (CASCADE)"
+    dataset_versions ||--o{ version_images : "version_id (CASCADE)"
+    version_sources ||--o{ version_images : "source_id (CASCADE)"
+    version_images ||--o{ version_annotations : "version_image_id (CASCADE)"
+    version_classes ||--o{ version_annotations : "class_id (CASCADE)"
     users {
         int id PK
         string email UK
@@ -23,6 +31,22 @@ erDiagram
         int id PK
         int owner_id FK
         string name
+        int version_seq
+    }
+    dataset_versions {
+        int id PK
+        int project_id FK
+        int number
+        string name
+        string status
+        string config
+        string stats
+        int progress_done
+        int progress_total
+        string error
+        string created_at
+        string started_at
+        string finished_at
     }
     images {
         int id PK
@@ -33,6 +57,7 @@ erDiagram
         int width
         int height
         string content_hash
+        string split
     }
     label_classes {
         int id PK
@@ -44,6 +69,62 @@ erDiagram
     annotations {
         int id PK
         int image_id FK
+        int class_id FK
+        float x
+        float y
+        float w
+        float h
+    }
+    jobs {
+        int id PK
+        string kind
+        int version_id FK
+        string status
+        int attempts
+        int max_attempts
+        string run_after
+        string locked_by
+        string heartbeat_at
+        string last_error
+        string created_at
+        string finished_at
+    }
+    version_classes {
+        int id PK
+        int version_id FK
+        string name
+        string color
+        int position
+    }
+    version_sources {
+        int id PK
+        int version_id FK
+        int source_image_id
+        string split
+        string filename
+        string storage_key
+        string content_type
+        int width
+        int height
+        string boxes
+    }
+    version_images {
+        int id PK
+        int version_id FK
+        int source_id FK
+        string split
+        string origin
+        string filename
+        string storage_key
+        string content_type
+        int width
+        int height
+        string content_hash
+        string augmentation
+    }
+    version_annotations {
+        int id PK
+        int version_image_id FK
         int class_id FK
         float x
         float y
@@ -68,17 +149,40 @@ Constraints: `UNIQUE (email)`
 
 ### `projects`
 
-A dataset owned by exactly one user. Every other row hangs off a project.
+A dataset owned by exactly one user. Every other row hangs off a project. `version_seq` is the last dataset-version number handed out (never reused).
 
 | Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
 |---|---|---|---|---|---|
 | `id` | `INTEGER` | no | PK | - | - |
 | `owner_id` | `INTEGER` | no | - | users.id ON DELETE CASCADE | ix_projects_owner_id |
 | `name` | `VARCHAR(200)` | no | - | - | - |
+| `version_seq` | `INTEGER` | no | - | - | - |
+
+### `dataset_versions`
+
+A frozen snapshot of a project (`v1`, `v2` ... by `number`). `config` is the validated request with the seed filled in, `status` is pending/running/ready/failed, `progress_*` count source images processed, `stats` the per-split and per-class counts once ready. Immutable once ready.
+
+| Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
+|---|---|---|---|---|---|
+| `id` | `INTEGER` | no | PK | - | - |
+| `project_id` | `INTEGER` | no | - | projects.id ON DELETE CASCADE | UNIQUE(project_id, number) |
+| `number` | `INTEGER` | no | - | - | - |
+| `name` | `VARCHAR(200)` | no | - | - | - |
+| `status` | `VARCHAR(10)` | no | - | - | - |
+| `config` | `JSONB` | no | - | - | - |
+| `stats` | `JSONB` | yes | - | - | - |
+| `progress_done` | `INTEGER` | no | - | - | - |
+| `progress_total` | `INTEGER` | no | - | - | - |
+| `error` | `TEXT` | yes | - | - | - |
+| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | - | - | - |
+| `started_at` | `TIMESTAMP WITH TIME ZONE` | yes | - | - | - |
+| `finished_at` | `TIMESTAMP WITH TIME ZONE` | yes | - | - | - |
+
+Constraints: `UNIQUE (project_id, number)`
 
 ### `images`
 
-Metadata of an uploaded image (the bytes are in S3/MinIO under `storage_key`), with the pixel size used to clamp boxes and the SHA-256 `content_hash` used to skip duplicates on import (NULL until `scripts/backfill-hashes.sh` has run for rows that predate it).
+Metadata of an uploaded image (the bytes are in S3/MinIO under `storage_key`), with the pixel size used to clamp boxes and the SHA-256 `content_hash` used to skip duplicates on import (NULL until `scripts/backfill-hashes.sh` has run for rows that predate it). `split` is `train`, `val` or `test`, or NULL while unassigned; a dataset version keeps manual assignments and fills the NULLs by ratio.
 
 | Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
 |---|---|---|---|---|---|
@@ -90,6 +194,7 @@ Metadata of an uploaded image (the bytes are in S3/MinIO under `storage_key`), w
 | `width` | `INTEGER` | no | - | - | - |
 | `height` | `INTEGER` | no | - | - | - |
 | `content_hash` | `VARCHAR(64)` | yes | - | - | - |
+| `split` | `VARCHAR(5)` | yes | - | - | - |
 
 ### `label_classes`
 
@@ -119,6 +224,89 @@ Axis-aligned bounding boxes in pixel coordinates (`x`, `y` top-left, `w`, `h`). 
 | `w` | `FLOAT` | no | - | - | - |
 | `h` | `FLOAT` | no | - | - | - |
 
+### `jobs`
+
+Postgres work queue. Workers claim a row with `FOR UPDATE SKIP LOCKED`; a running job renews `heartbeat_at` and is retried when the lease expires, up to `max_attempts`.
+
+| Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
+|---|---|---|---|---|---|
+| `id` | `INTEGER` | no | PK | - | - |
+| `kind` | `VARCHAR(30)` | no | - | - | - |
+| `version_id` | `INTEGER` | no | - | dataset_versions.id ON DELETE CASCADE | ix_jobs_version_id |
+| `status` | `VARCHAR(10)` | no | - | - | - |
+| `attempts` | `INTEGER` | no | - | - | - |
+| `max_attempts` | `INTEGER` | no | - | - | - |
+| `run_after` | `TIMESTAMP WITH TIME ZONE` | no | - | - | - |
+| `locked_by` | `VARCHAR(100)` | yes | - | - | - |
+| `heartbeat_at` | `TIMESTAMP WITH TIME ZONE` | yes | - | - | - |
+| `last_error` | `TEXT` | yes | - | - | - |
+| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | - | - | - |
+| `finished_at` | `TIMESTAMP WITH TIME ZONE` | yes | - | - | - |
+
+### `version_classes`
+
+The project's label classes as they were when the version was created; version annotations point here, never at `label_classes`, so editing or deleting live classes cannot change a version.
+
+| Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
+|---|---|---|---|---|---|
+| `id` | `INTEGER` | no | PK | - | - |
+| `version_id` | `INTEGER` | no | - | dataset_versions.id ON DELETE CASCADE | UNIQUE(version_id, position) |
+| `name` | `VARCHAR(100)` | no | - | - | - |
+| `color` | `VARCHAR(7)` | no | - | - | - |
+| `position` | `INTEGER` | no | - | - | - |
+
+Constraints: `UNIQUE (version_id, position)`
+
+### `version_sources`
+
+One project image frozen at creation, with its split in this version, file name, S3 key of the live image, pixel size and its boxes (`boxes` = `[class position, x, y, w, h]` rows). The worker builds only from these rows. `source_image_id` has no foreign key on purpose.
+
+| Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
+|---|---|---|---|---|---|
+| `id` | `INTEGER` | no | PK | - | - |
+| `version_id` | `INTEGER` | no | - | dataset_versions.id ON DELETE CASCADE | ix_version_sources_version_id_id |
+| `source_image_id` | `INTEGER` | no | - | - | - |
+| `split` | `VARCHAR(5)` | no | - | - | - |
+| `filename` | `VARCHAR(255)` | no | - | - | - |
+| `storage_key` | `VARCHAR(255)` | no | - | - | - |
+| `content_type` | `VARCHAR(100)` | no | - | - | - |
+| `width` | `INTEGER` | no | - | - | - |
+| `height` | `INTEGER` | no | - | - | - |
+| `boxes` | `JSONB` | no | - | - | - |
+
+### `version_images`
+
+An output image of a version (the preprocessed original or an augmented copy), stored in S3 under `versions/<version id>/`, with its split, origin (`original`, `augmented`, `mosaic`), output hash and how it was augmented.
+
+| Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
+|---|---|---|---|---|---|
+| `id` | `INTEGER` | no | PK | - | - |
+| `version_id` | `INTEGER` | no | - | dataset_versions.id ON DELETE CASCADE | ix_version_images_version_id_id |
+| `source_id` | `INTEGER` | no | - | version_sources.id ON DELETE CASCADE | ix_version_images_source_id |
+| `split` | `VARCHAR(5)` | no | - | - | - |
+| `origin` | `VARCHAR(10)` | no | - | - | - |
+| `filename` | `VARCHAR(255)` | no | - | - | - |
+| `storage_key` | `VARCHAR(255)` | no | - | - | - |
+| `content_type` | `VARCHAR(100)` | no | - | - | - |
+| `width` | `INTEGER` | no | - | - | - |
+| `height` | `INTEGER` | no | - | - | - |
+| `content_hash` | `VARCHAR(64)` | no | - | - | - |
+| `augmentation` | `JSONB` | yes | - | - | - |
+
+### `version_annotations`
+
+Boxes of an output image in output pixels (after resize/flip/rotate/mosaic), pointing at `version_classes`.
+
+| Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
+|---|---|---|---|---|---|
+| `id` | `INTEGER` | no | PK | - | - |
+| `version_image_id` | `INTEGER` | no | - | version_images.id ON DELETE CASCADE | ix_version_annotations_image_id_id |
+| `class_id` | `INTEGER` | no | - | version_classes.id ON DELETE CASCADE | ix_version_annotations_class_id |
+| `x` | `FLOAT` | no | - | - | - |
+| `y` | `FLOAT` | no | - | - | - |
+| `w` | `FLOAT` | no | - | - | - |
+| `h` | `FLOAT` | no | - | - | - |
+
 ## Indexes
 
 Primary-key and UNIQUE constraints also create indexes implicitly; the table lists the explicitly declared ones.
@@ -131,6 +319,13 @@ Primary-key and UNIQUE constraints also create indexes implicitly; the table lis
 | `ix_label_classes_project_id_position` | `label_classes` | `project_id`, `position` | no | Serves `ORDER BY position` for a project and the renumbering UPDATE after a class delete. |
 | `ix_annotations_class_id` | `annotations` | `class_id` | no | Target of the label class -> annotations cascade; without it deleting a class scanned every annotation. |
 | `ix_annotations_image_id_id` | `annotations` | `image_id`, `id` | no | Ordered per-image reads, the index-only annotation count in list_images, and the image -> annotations cascade. |
+| `ix_jobs_status_run_after` | `jobs` | `status`, `run_after` | no | Job claim picks the next queued job whose `run_after` has passed, and expired running leases. |
+| `ix_jobs_version_id` | `jobs` | `version_id` | no | Target of the version -> jobs cascade and the delete-version lock. |
+| `ix_version_sources_version_id_id` | `version_sources` | `version_id`, `id` | no | The worker reads a version's sources in id order, keyset-paged; also the version -> sources cascade. |
+| `ix_version_images_source_id` | `version_images` | `source_id` | no | Target of the source -> output images cascade. |
+| `ix_version_images_version_id_id` | `version_images` | `version_id`, `id` | no | Paged listing and export of a version's images in id order; also the version -> images cascade. |
+| `ix_version_annotations_class_id` | `version_annotations` | `class_id` | no | Target of the version class -> annotations cascade (without it deleting a version scans every annotation per class). |
+| `ix_version_annotations_image_id_id` | `version_annotations` | `version_image_id`, `id` | no | Per-image reads for export and the output image -> annotations cascade. |
 
 ## Delete behaviour
 

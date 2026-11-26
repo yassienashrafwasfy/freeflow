@@ -238,9 +238,29 @@ requirements:
     tests:
       - backend/tests/api/test_import_api.py::test_import_uses_a_constant_number_of_queries
     code: [backend/src/freeflow/api.py]
+  - id: REQ-SPLIT-001
+    title: Manual train/val/test splits
+    story: As a data scientist I can put an image in train, val or test (or clear it) one at a time or for many images in one request, and see how many images each split holds.
+    operations: [set_image_split, assign_splits, get_split_counts]
+    tests:
+      - backend/tests/api/test_splits_api.py::test_set_and_clear_one_image
+      - backend/tests/api/test_splits_api.py::test_unknown_split_name_is_422
+      - backend/tests/api/test_splits_api.py::test_bulk_assign_and_clear
+      - backend/tests/api/test_splits_api.py::test_bulk_assign_rejects_an_id_listed_twice
+      - backend/tests/api/test_splits_api.py::test_bulk_assign_is_all_or_nothing_for_foreign_or_missing_ids
+      - backend/tests/api/test_splits_api.py::test_bulk_assign_uses_a_constant_number_of_queries
+      - backend/tests/api/test_splits_api.py::test_split_routes_are_private
+    code: [backend/src/freeflow/splits_api.py, backend/src/freeflow/version_schemas.py, backend/src/freeflow/db.py]
+  - id: REQ-SPLIT-003
+    title: Imports keep the split folders
+    story: As a data scientist, importing a dataset with train/valid/test folders puts each image in that split, so the original split survives the import.
+    operations: []
+    tests:
+      - backend/tests/api/test_splits_api.py::test_import_keeps_the_split_folder_each_image_was_in
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/domain/dataset.py]
   - id: REQ-OPS-004
     title: Alembic schema migrations
-    story: As an operator the container migrates the schema (baseline + content_hash) before the app starts, and databases created by the old create_all are adopted without data loss.
+    story: As an operator the container migrates the schema (baseline, content_hash, splits and dataset versions) before the app starts, and databases created by the old create_all are adopted without data loss.
     kind: non-functional
     operations: []
     tests:

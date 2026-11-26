@@ -17,7 +17,8 @@ from freeflow.config import Settings
 from freeflow.main import create_app
 from freeflow.storage import MemoryStorage
 
-PG_HOST = "localhost:5433"
+# Override to use a private Postgres (e.g. a second checkout on localhost:5434).
+PG_HOST = os.environ.get("FREEFLOW_TEST_PG_HOST", "localhost:5433")
 ADMIN_DB = "freeflow"
 TEST_DB = f"postgresql+asyncpg://freeflow:freeflow@{PG_HOST}/{ADMIN_DB}"
 TEST_SECRET = "test-secret-test-secret-test-secret"

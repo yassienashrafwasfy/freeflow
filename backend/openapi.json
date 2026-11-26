@@ -249,6 +249,22 @@
             "title": "Id",
             "type": "integer"
           },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "val",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
+          },
           "width": {
             "title": "Width",
             "type": "integer"
@@ -261,6 +277,36 @@
           "height"
         ],
         "title": "ImageOut",
+        "type": "object"
+      },
+      "ImageSplitOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "val",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
+          }
+        },
+        "required": [
+          "id",
+          "split"
+        ],
+        "title": "ImageSplitOut",
         "type": "object"
       },
       "ImportErrorOut": {
@@ -375,6 +421,119 @@
           "name"
         ],
         "title": "ProjectOut",
+        "type": "object"
+      },
+      "SplitAssignmentIn": {
+        "additionalProperties": false,
+        "description": "Image ids per split; ``unassigned`` clears them. An id may appear only once.",
+        "properties": {
+          "test": {
+            "default": [],
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 100000,
+            "title": "Test",
+            "type": "array"
+          },
+          "train": {
+            "default": [],
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 100000,
+            "title": "Train",
+            "type": "array"
+          },
+          "unassigned": {
+            "default": [],
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 100000,
+            "title": "Unassigned",
+            "type": "array"
+          },
+          "val": {
+            "default": [],
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 100000,
+            "title": "Val",
+            "type": "array"
+          }
+        },
+        "title": "SplitAssignmentIn",
+        "type": "object"
+      },
+      "SplitCountsOut": {
+        "description": "How many of a project's images are in each split.",
+        "properties": {
+          "test": {
+            "title": "Test",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "train": {
+            "title": "Train",
+            "type": "integer"
+          },
+          "unassigned": {
+            "title": "Unassigned",
+            "type": "integer"
+          },
+          "val": {
+            "title": "Val",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train",
+          "val",
+          "test",
+          "unassigned",
+          "total"
+        ],
+        "title": "SplitCountsOut",
+        "type": "object"
+      },
+      "SplitIn": {
+        "additionalProperties": false,
+        "description": "``split`` null makes the image unassigned again.",
+        "properties": {
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "val",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
+          }
+        },
+        "required": [
+          "split"
+        ],
+        "title": "SplitIn",
         "type": "object"
       },
       "TokenOut": {
@@ -938,6 +1097,95 @@
         "summary": "Download the original image bytes",
         "tags": [
           "images"
+        ]
+      }
+    },
+    "/api/images/{image_id}/split": {
+      "put": {
+        "operationId": "set_image_split",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Image Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageSplitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Assign an image to train, val or test (or clear it)",
+        "tags": [
+          "splits"
         ]
       }
     },
@@ -1662,6 +1910,170 @@
         "summary": "Import a COCO, YOLO or VOC zip",
         "tags": [
           "import"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/splits": {
+      "get": {
+        "operationId": "get_split_counts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitCountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Count a project's images per split",
+        "tags": [
+          "splits"
+        ]
+      },
+      "put": {
+        "operationId": "assign_splits",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitAssignmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitCountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    }
+                  ],
+                  "title": "Response 422 Assign Splits"
+                }
+              }
+            },
+            "description": "Malformed body, or an image id listed more than once"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Assign many images to splits in one request",
+        "tags": [
+          "splits"
         ]
       }
     },

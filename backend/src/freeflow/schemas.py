@@ -82,12 +82,16 @@ class ClassOut(BaseModel):
     position: int
 
 
+Split = Literal["train", "val", "test"]
+
+
 class ImageOut(BaseModel):
     id: int
     filename: str
     width: int
     height: int
     annotation_count: int = 0
+    split: Split | None = None
 
 
 class ImportProblemOut(BaseModel):

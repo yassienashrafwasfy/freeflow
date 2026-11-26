@@ -243,38 +243,70 @@ flowchart LR
     s7_4w --> s7_4t["Then: the class cat has hotkey position 0"]
 ```
 
+### Train, validation and test splits (`backend/tests/bdd/features/splits.feature`)
+
+6 scenarios.
+
+```mermaid
+flowchart LR
+    F8(["Train, validation and test splits"])
+    F8 --> s8_1["A new image is unassigned"]
+    s8_1 --> s8_1g["Given: I am logged in as ann@x.co (+4 more)"]
+    s8_1g --> s8_1t["Then: the split counts are train 0, val 0, test 0, unassigned 3"]
+    F8 --> s8_2["One image can be assigned and cleared"]
+    s8_2 --> s8_2g["Given: I am logged in as ann@x.co (+4 more)"]
+    s8_2g --> s8_2w["When: I assign the image a.png to the split val (+1 more)"]
+    s8_2w --> s8_2t["Then: the response status is 200 (+2 more)"]
+    F8 --> s8_3["Many images are assigned in one request"]
+    s8_3 --> s8_3g["Given: I am logged in as ann@x.co (+4 more)"]
+    s8_3g --> s8_3w["When: I bulk assign a.png to train, b.png to val and c.png to test"]
+    s8_3w --> s8_3t["Then: the response status is 200 (+2 more)"]
+    F8 --> s8_4["A bulk assignment that names an image twice changes nothing"]
+    s8_4 --> s8_4g["Given: I am logged in as ann@x.co (+4 more)"]
+    s8_4g --> s8_4w["When: I bulk assign a.png to train and to val"]
+    s8_4w --> s8_4t["Then: the response status is 422 (+1 more)"]
+    F8 --> s8_5["An unknown split name is rejected"]
+    s8_5 --> s8_5g["Given: I am logged in as ann@x.co (+4 more)"]
+    s8_5g --> s8_5w["When: I assign the image a.png to the split dev"]
+    s8_5w --> s8_5t["Then: the response status is 422"]
+    F8 --> s8_6["An import keeps the split folders of the dataset (outline)"]
+    s8_6 --> s8_6g["Given: I am logged in as ann@x.co (+5 more)"]
+    s8_6g --> s8_6w["When: I import the layout sample dataset as format"]
+    s8_6w --> s8_6t["Then: the response status is 201 (+1 more)"]
+```
+
 ### Labeling in the browser (`frontend/tests/features/labeling.feature`)
 
 7 scenarios.
 
 ```mermaid
 flowchart LR
-    F8(["Labeling in the browser"])
-    F8 --> s8_1["Logging in lists my projects"]
-    s8_1 --> s8_1g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
-    s8_1g --> s8_1w["When: I log in as ann@x.co with password password1"]
-    s8_1w --> s8_1t["Then: I see the project Pets"]
-    F8 --> s8_2["A wrong password shows an error"]
-    s8_2 --> s8_2g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
-    s8_2g --> s8_2w["When: I log in as ann@x.co with password wrongwrong"]
-    s8_2w --> s8_2t["Then: I see the error Email or password is incorrect"]
-    F8 --> s8_3["Creating a project"]
-    s8_3 --> s8_3g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
-    s8_3g --> s8_3w["When: I create the project Birds"]
-    s8_3w --> s8_3t["Then: I see the project Birds"]
-    F8 --> s8_4["Adding a class gives it the next hotkey"]
-    s8_4 --> s8_4g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
-    s8_4g --> s8_4w["When: I add the class bird"]
-    s8_4w --> s8_4t["Then: I see the class 3. bird"]
-    F8 --> s8_5["Uploading an image"]
-    s8_5 --> s8_5g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
-    s8_5g --> s8_5w["When: I upload the image b.png"]
-    s8_5w --> s8_5t["Then: the image list shows b.png"]
-    F8 --> s8_6["Drawing a box with a class hotkey is autosaved"]
-    s8_6 --> s8_6g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
-    s8_6g --> s8_6w["When: I press the key 2 (+1 more)"]
-    s8_6w --> s8_6t["Then: the image a.png is saved with a dog box at 10,10 sized 30x20"]
-    F8 --> s8_7["Export links are offered for every format"]
-    s8_7 --> s8_7g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
-    s8_7g --> s8_7t["Then: I see the export links coco, yolo, voc"]
+    F9(["Labeling in the browser"])
+    F9 --> s9_1["Logging in lists my projects"]
+    s9_1 --> s9_1g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
+    s9_1g --> s9_1w["When: I log in as ann@x.co with password password1"]
+    s9_1w --> s9_1t["Then: I see the project Pets"]
+    F9 --> s9_2["A wrong password shows an error"]
+    s9_2 --> s9_2g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
+    s9_2g --> s9_2w["When: I log in as ann@x.co with password wrongwrong"]
+    s9_2w --> s9_2t["Then: I see the error Email or password is incorrect"]
+    F9 --> s9_3["Creating a project"]
+    s9_3 --> s9_3g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
+    s9_3g --> s9_3w["When: I create the project Birds"]
+    s9_3w --> s9_3t["Then: I see the project Birds"]
+    F9 --> s9_4["Adding a class gives it the next hotkey"]
+    s9_4 --> s9_4g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_4g --> s9_4w["When: I add the class bird"]
+    s9_4w --> s9_4t["Then: I see the class 3. bird"]
+    F9 --> s9_5["Uploading an image"]
+    s9_5 --> s9_5g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_5g --> s9_5w["When: I upload the image b.png"]
+    s9_5w --> s9_5t["Then: the image list shows b.png"]
+    F9 --> s9_6["Drawing a box with a class hotkey is autosaved"]
+    s9_6 --> s9_6g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_6g --> s9_6w["When: I press the key 2 (+1 more)"]
+    s9_6w --> s9_6t["Then: the image a.png is saved with a dog box at 10,10 sized 30x20"]
+    F9 --> s9_7["Export links are offered for every format"]
+    s9_7 --> s9_7g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_7g --> s9_7t["Then: I see the export links coco, yolo, voc"]
 ```

@@ -10,11 +10,11 @@ Requirements live in `docs/requirements.yml`; scenarios link with `# REQ: REQ-..
 
 | Measure | Count |
 |---|---|
-| Requirements | 36 |
-| Requirements with a scenario | 29 / 36 |
-| Requirements with explicit automated tests | 36 / 36 |
-| Scenarios traced to a requirement | 41 / 41 |
-| API operations traced to a requirement | 16 / 16 |
+| Requirements | 38 |
+| Requirements with a scenario | 31 / 38 |
+| Requirements with explicit automated tests | 38 / 38 |
+| Scenarios traced to a requirement | 47 / 47 |
+| API operations traced to a requirement | 19 / 19 |
 
 ## Matrix
 
@@ -46,7 +46,9 @@ Requirements live in `docs/requirements.yml`; scenarios link with `# REQ: REQ-..
 | **REQ-IMP-008** Partly-outside boxes are clamped | As a data scientist, boxes that stick out of the image are clamped to it and counted in the report; boxes fully outside fail the import. | - | backend/tests/bdd/features/import.feature:94 Boxes partly outside the image are clamped and counted | `backend/tests/api/test_import_api.py::test_partly_outside_boxes_are_clamped_and_counted`<br>`backend/tests/unit/test_dataset.py (6 tests)` | `backend/src/freeflow/domain/dataset.py` |
 | **REQ-IMP-009** Hostile archives are contained | As an operator, bad zips, path traversal, encrypted or lying entries, zip bombs and oversized uploads give 400/413, never a crash or unbounded memory. | - | - | `backend/tests/api/test_import_api.py::test_unusable_archives_are_400`<br>`backend/tests/api/test_import_api.py::test_too_many_entries_is_413`<br>`backend/tests/api/test_import_api.py::test_zip_bomb_is_413`<br>`backend/tests/api/test_import_api.py::test_oversized_upload_is_413`<br>`backend/tests/api/test_import_api.py::test_oversized_text_file_is_413`<br>`backend/tests/unit/test_archive.py (12 tests)` | `backend/src/freeflow/domain/archive.py`<br>`backend/src/freeflow/config.py` |
 | **REQ-IMP-010** Import stays cheap in queries | As an operator, an import issues a constant number of SQL statements however many images it holds. | - | - | `backend/tests/api/test_import_api.py::test_import_uses_a_constant_number_of_queries` | `backend/src/freeflow/api.py` |
-| **REQ-OPS-004** Alembic schema migrations | As an operator the container migrates the schema (baseline + content_hash) before the app starts, and databases created by the old create_all are adopted without data loss. | - | - | `backend/tests/api/test_migrations.py (6 tests)` | `backend/src/freeflow/migrate.py`<br>`backend/src/freeflow/migrations`<br>`Dockerfile` |
+| **REQ-SPLIT-001** Manual train/val/test splits | As a data scientist I can put an image in train, val or test (or clear it) one at a time or for many images in one request, and see how many images each split holds. | `set_image_split (PUT /api/images/{image_id}/split)`<br>`assign_splits (PUT /api/projects/{project_id}/splits)`<br>`get_split_counts (GET /api/projects/{project_id}/splits)` | backend/tests/bdd/features/splits.feature:14 A new image is unassigned<br>backend/tests/bdd/features/splits.feature:18 One image can be assigned and cleared<br>backend/tests/bdd/features/splits.feature:26 Many images are assigned in one request<br>backend/tests/bdd/features/splits.feature:33 A bulk assignment that names an image twice changes nothing<br>backend/tests/bdd/features/splits.feature:39 An unknown split name is rejected | `backend/tests/api/test_splits_api.py::test_set_and_clear_one_image`<br>`backend/tests/api/test_splits_api.py::test_unknown_split_name_is_422`<br>`backend/tests/api/test_splits_api.py::test_bulk_assign_and_clear`<br>`backend/tests/api/test_splits_api.py::test_bulk_assign_rejects_an_id_listed_twice`<br>`backend/tests/api/test_splits_api.py::test_bulk_assign_is_all_or_nothing_for_foreign_or_missing_ids`<br>`backend/tests/api/test_splits_api.py::test_bulk_assign_uses_a_constant_number_of_queries`<br>`backend/tests/api/test_splits_api.py::test_split_routes_are_private` | `backend/src/freeflow/splits_api.py`<br>`backend/src/freeflow/version_schemas.py`<br>`backend/src/freeflow/db.py` |
+| **REQ-SPLIT-003** Imports keep the split folders | As a data scientist, importing a dataset with train/valid/test folders puts each image in that split, so the original split survives the import. | - | backend/tests/bdd/features/splits.feature:44 An import keeps the split folders of the dataset | `backend/tests/api/test_splits_api.py::test_import_keeps_the_split_folder_each_image_was_in` | `backend/src/freeflow/api.py`<br>`backend/src/freeflow/domain/dataset.py` |
+| **REQ-OPS-004** Alembic schema migrations | As an operator the container migrates the schema (baseline, content_hash, splits and dataset versions) before the app starts, and databases created by the old create_all are adopted without data loss. | - | - | `backend/tests/api/test_migrations.py (9 tests)` | `backend/src/freeflow/migrate.py`<br>`backend/src/freeflow/migrations`<br>`Dockerfile` |
 | **REQ-OPS-005** Hash backfill for pre-existing images | As an operator I can run scripts/backfill-hashes.sh to fill content_hash for images uploaded before the column existed; it resumes, skips unreadable files and reports progress. | - | - | `backend/tests/api/test_backfill.py (4 tests)` | `backend/src/freeflow/backfill.py`<br>`scripts/backfill-hashes.sh` |
 | **REQ-UI-001** Browser login and project list | As a user I can log in from the browser and see my projects; failures show an error. | - | frontend/tests/features/labeling.feature:10 Logging in lists my projects<br>frontend/tests/features/labeling.feature:16 A wrong password shows an error<br>frontend/tests/features/labeling.feature:22 Creating a project | `frontend/src/components/App.test.tsx (9 tests)`<br>`frontend/tests/labeling.test.tsx (7 tests)` | `frontend/src/components/App.tsx`<br>`frontend/src/lib/api.ts` |
 | **REQ-UI-002** Fast keyboard-driven labeling | As a labeler I pick classes with number keys and draw boxes by dragging, with every change autosaved. | - | frontend/tests/features/labeling.feature:28 Adding a class gives it the next hotkey<br>frontend/tests/features/labeling.feature:35 Uploading an image<br>frontend/tests/features/labeling.feature:42 Drawing a box with a class hotkey is autosaved | `frontend/src/components/Labeler.test.tsx (58 tests)`<br>`frontend/src/lib/keymap.test.ts (8 tests)`<br>`frontend/src/lib/drag.test.ts (15 tests)`<br>`frontend/src/lib/geometry.test.ts (17 tests)`<br>`frontend/tests/labeling.test.tsx (7 tests)` | `frontend/src/components/Labeler.tsx`<br>`frontend/src/lib/useLabeler.ts`<br>`frontend/src/lib/keymap.ts`<br>`frontend/src/lib/labelState.ts` |
@@ -95,6 +97,12 @@ Requirements live in `docs/requirements.yml`; scenarios link with `# REQ: REQ-..
 | `backend/tests/bdd/features/projects.feature:19` Duplicate class names are rejected | REQ-CLASS-001 |
 | `backend/tests/bdd/features/projects.feature:26` Deleting a class compacts the hotkeys | REQ-CLASS-002 |
 | `backend/tests/bdd/features/projects.feature:35` Deleting the last class leaves the others untouched | REQ-CLASS-002 |
+| `backend/tests/bdd/features/splits.feature:14` A new image is unassigned | REQ-SPLIT-001 |
+| `backend/tests/bdd/features/splits.feature:18` One image can be assigned and cleared | REQ-SPLIT-001 |
+| `backend/tests/bdd/features/splits.feature:26` Many images are assigned in one request | REQ-SPLIT-001 |
+| `backend/tests/bdd/features/splits.feature:33` A bulk assignment that names an image twice changes nothing | REQ-SPLIT-001 |
+| `backend/tests/bdd/features/splits.feature:39` An unknown split name is rejected | REQ-SPLIT-001 |
+| `backend/tests/bdd/features/splits.feature:44` An import keeps the split folders of the dataset | REQ-SPLIT-003 |
 | `frontend/tests/features/labeling.feature:10` Logging in lists my projects | REQ-UI-001, REQ-PROJ-001 |
 | `frontend/tests/features/labeling.feature:16` A wrong password shows an error | REQ-UI-001 |
 | `frontend/tests/features/labeling.feature:22` Creating a project | REQ-UI-001, REQ-PROJ-001 |
@@ -113,6 +121,7 @@ Requirements live in `docs/requirements.yml`; scenarios link with `# REQ: REQ-..
 | `get_annotations` | `GET /api/images/{image_id}/annotations` | REQ-LBL-001 |
 | `replace_annotations` | `PUT /api/images/{image_id}/annotations` | REQ-LBL-001 |
 | `get_image_content` | `GET /api/images/{image_id}/content` | REQ-IMG-002 |
+| `set_image_split` | `PUT /api/images/{image_id}/split` | REQ-SPLIT-001 |
 | `delete_class` | `DELETE /api/projects/{project_id}/classes/{class_id}` | REQ-CLASS-002 |
 | `list_classes` | `GET /api/projects/{project_id}/classes` | REQ-CLASS-001 |
 | `create_class` | `POST /api/projects/{project_id}/classes` | REQ-CLASS-001 |
@@ -120,6 +129,8 @@ Requirements live in `docs/requirements.yml`; scenarios link with `# REQ: REQ-..
 | `list_images` | `GET /api/projects/{project_id}/images` | REQ-IMG-002 |
 | `upload_images` | `POST /api/projects/{project_id}/images` | REQ-IMG-001 |
 | `import_project` | `POST /api/projects/{project_id}/import` | REQ-IMP-001 |
+| `get_split_counts` | `GET /api/projects/{project_id}/splits` | REQ-SPLIT-001 |
+| `assign_splits` | `PUT /api/projects/{project_id}/splits` | REQ-SPLIT-001 |
 | `list_projects` | `GET /api/projects` | REQ-PROJ-001 |
 | `create_project` | `POST /api/projects` | REQ-PROJ-001 |
 | `healthz` | `GET /healthz` | REQ-OPS-001 |

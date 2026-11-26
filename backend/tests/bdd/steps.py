@@ -283,6 +283,17 @@ def intruder(world: World, email: str, what: str) -> None:
             f"/api/projects/{pid}/classes",
             {"json": {"name": "x"}},
         ),
+        "assign the image to a split": (
+            "PUT",
+            f"/api/images/{iid}/split",
+            {"json": {"split": "test"}},
+        ),
+        "bulk assign splits": (
+            "PUT",
+            f"/api/projects/{pid}/splits",
+            {"json": {"test": [iid]}},
+        ),
+        "read the split counts": ("GET", f"/api/projects/{pid}/splits", {}),
     }
     method, url, kw = routes[what]
     world.call(method, url, who=email, **kw)
@@ -462,3 +473,76 @@ def problem_listed(world: World, text: str, file: str, location: str) -> None:
 @then(parsers.parse('the problems include "{text}" in "{file}"'))
 def problem_listed_for_file(world: World, text: str, file: str) -> None:
     problem_listed(world, text, file, "")
+
+
+# --- splits -----------------------------------------------------------------------
+
+
+@when(parsers.parse('I assign the image "{name}" to the split "{split}"'))
+def assign_split(world: World, name: str, split: str) -> None:
+    world.call(
+        "PUT", f"/api/images/{world.image_ids[name]}/split", json={"split": split}
+    )
+
+
+@when(parsers.parse('I clear the split of the image "{name}"'))
+def clear_split(world: World, name: str) -> None:
+    world.call(
+        "PUT", f"/api/images/{world.image_ids[name]}/split", json={"split": None}
+    )
+
+
+@when(
+    parsers.parse(
+        'I bulk assign "{a}" to train, "{b}" to val and "{c}" to test',
+    )
+)
+def bulk_assign(world: World, a: str, b: str, c: str) -> None:
+    ids = world.image_ids
+    world.call(
+        "PUT",
+        f"/api/projects/{world.project_id}/splits",
+        json={"train": [ids[a]], "val": [ids[b]], "test": [ids[c]]},
+    )
+
+
+@when(parsers.parse('I bulk assign "{name}" to train and to val'))
+def bulk_assign_twice(world: World, name: str) -> None:
+    i = world.image_ids[name]
+    world.call(
+        "PUT",
+        f"/api/projects/{world.project_id}/splits",
+        json={"train": [i], "val": [i]},
+    )
+
+
+@then(
+    parsers.parse(
+        "the split counts are train {t:d}, val {v:d}, test {e:d}, unassigned {u:d}"
+    )
+)
+def split_counts(world: World, t: int, v: int, e: int, u: int) -> None:
+    world.call("GET", f"/api/projects/{world.project_id}/splits")
+    assert world.resp.json() == {
+        "train": t,
+        "val": v,
+        "test": e,
+        "unassigned": u,
+        "total": t + v + e + u,
+    }
+
+
+def _split_of(world: World, name: str) -> str | None:
+    world.call("GET", f"/api/projects/{world.project_id}/images")
+    got: dict[str, str | None] = {i["filename"]: i["split"] for i in world.resp.json()}
+    return got[name]
+
+
+@then(parsers.parse('the split of "{name}" is "{split}"'))
+def split_is(world: World, name: str, split: str) -> None:
+    assert _split_of(world, name) == split
+
+
+@then(parsers.parse('the split of "{name}" is unassigned'))
+def split_is_unassigned(world: World, name: str) -> None:
+    assert _split_of(world, name) is None

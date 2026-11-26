@@ -90,6 +90,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/images/{image_id}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Assign an image to train, val or test (or clear it) */
+        put: operations["set_image_split"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -189,6 +206,24 @@ export interface paths {
         put?: never;
         /** Import a COCO, YOLO or VOC zip */
         post: operations["import_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/splits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count a project's images per split */
+        get: operations["get_split_counts"];
+        /** Assign many images to splits in one request */
+        put: operations["assign_splits"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -319,8 +354,17 @@ export interface components {
             height: number;
             /** Id */
             id: number;
+            /** Split */
+            split?: ("train" | "val" | "test") | null;
             /** Width */
             width: number;
+        };
+        /** ImageSplitOut */
+        ImageSplitOut: {
+            /** Id */
+            id: number;
+            /** Split */
+            split: ("train" | "val" | "test") | null;
         };
         /**
          * ImportErrorOut
@@ -363,6 +407,56 @@ export interface components {
             id: number;
             /** Name */
             name: string;
+        };
+        /**
+         * SplitAssignmentIn
+         * @description Image ids per split; ``unassigned`` clears them. An id may appear only once.
+         */
+        SplitAssignmentIn: {
+            /**
+             * Test
+             * @default []
+             */
+            test: number[];
+            /**
+             * Train
+             * @default []
+             */
+            train: number[];
+            /**
+             * Unassigned
+             * @default []
+             */
+            unassigned: number[];
+            /**
+             * Val
+             * @default []
+             */
+            val: number[];
+        };
+        /**
+         * SplitCountsOut
+         * @description How many of a project's images are in each split.
+         */
+        SplitCountsOut: {
+            /** Test */
+            test: number;
+            /** Total */
+            total: number;
+            /** Train */
+            train: number;
+            /** Unassigned */
+            unassigned: number;
+            /** Val */
+            val: number;
+        };
+        /**
+         * SplitIn
+         * @description ``split`` null makes the image unassigned again.
+         */
+        SplitIn: {
+            /** Split */
+            split: ("train" | "val" | "test") | null;
         };
         /** TokenOut */
         TokenOut: {
@@ -689,6 +783,68 @@ export interface operations {
                 };
                 content: {
                     "image/*": string;
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_image_split: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageSplitOut"];
+                };
+            };
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Missing, invalid or expired bearer token (or bad credentials) */
@@ -1201,6 +1357,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportErrorOut"] | components["schemas"]["ValidationErrorOut"];
+                };
+            };
+        };
+    };
+    get_split_counts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitCountsOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_splits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitAssignmentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitCountsOut"];
+                };
+            };
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Malformed body, or an image id listed more than once */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorOut"] | components["schemas"]["ErrorOut"];
                 };
             };
         };
