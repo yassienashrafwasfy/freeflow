@@ -11,6 +11,12 @@ class Settings(BaseSettings):
     s3_access_key: str = "freeflow"
     s3_secret_key: str = "freeflowsecret"
     s3_bucket: str = "freeflow"
+    s3_region: str = "us-east-1"
+    # Base URL the *browser* uses to reach S3/MinIO. Presigned URLs are signed for this
+    # host (SigV4 signs the Host header), so it must be the address clients really
+    # connect to. Defaults to ``s3_endpoint``, which only works when that is reachable
+    # from the browser; compose sets it to http://127.0.0.1:9000.
+    s3_public_endpoint: str | None = None
     static_dir: str | None = None
     db_pool_size: int = 10
     db_max_overflow: int = 10
@@ -22,3 +28,19 @@ class Settings(BaseSettings):
     import_max_zip_bytes: int = 1024 * 1024**2
     import_max_unpacked_bytes: int = 4096 * 1024**2
     import_max_entries: int = 100_000
+    # Presigned URLs and direct uploads.
+    presign_get_ttl: int = 3600  # seconds a download URL stays valid
+    presign_put_ttl: int = 900  # seconds an upload URL stays valid
+    upload_max_bytes: int = 25 * 1024**2  # per file
+    upload_max_pending: int = 1000  # unfinished uploads per project
+    upload_ttl: int = 24 * 3600  # seconds before an upload session is garbage collected
+    # Image decoding limit (bounded memory: ~3 bytes per pixel while decoding).
+    image_max_pixels: int = 64_000_000
+    # Thumbnails, and the background worker that makes them and sweeps abandoned
+    # uploads. Tests switch the worker off (FREEFLOW_BACKGROUND_JOBS=false).
+    thumbnail_edge: int = 256
+    thumbnail_batch: int = 16
+    thumbnail_concurrency: int = 2
+    background_jobs: bool = True
+    jobs_poll_seconds: float = 30.0
+    cleanup_interval_seconds: float = 600.0

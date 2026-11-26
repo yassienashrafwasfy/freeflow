@@ -14,6 +14,8 @@ erDiagram
     projects ||--o{ label_classes : "project_id (CASCADE)"
     images ||--o{ annotations : "image_id (CASCADE)"
     label_classes ||--o{ annotations : "class_id (CASCADE)"
+    projects ||--o{ image_uploads : "project_id (CASCADE)"
+    images ||--o{ image_uploads : "image_id (SET NULL)"
     users {
         int id PK
         string email UK
@@ -33,6 +35,7 @@ erDiagram
         int width
         int height
         string content_hash
+        string thumbnail_status
     }
     label_classes {
         int id PK
@@ -49,6 +52,18 @@ erDiagram
         float y
         float w
         float h
+    }
+    image_uploads {
+        int id PK
+        int project_id FK
+        string filename
+        string storage_key
+        string content_type
+        string size
+        string state
+        string error
+        int image_id FK
+        string created_at
     }
 ```
 
@@ -78,7 +93,7 @@ A dataset owned by exactly one user. Every other row hangs off a project.
 
 ### `images`
 
-Metadata of an uploaded image (the bytes are in S3/MinIO under `storage_key`), with the pixel size used to clamp boxes and the SHA-256 `content_hash` used to skip duplicates on import (NULL until `scripts/backfill-hashes.sh` has run for rows that predate it).
+Metadata of an uploaded image (the bytes are in S3/MinIO under `storage_key`), with the pixel size used to clamp boxes and the SHA-256 `content_hash` used to skip duplicates on import (NULL until `scripts/backfill-hashes.sh` has run for rows that predate it). `thumbnail_status` (`pending` -> `ready` | `failed`) is the thumbnail work queue; the thumbnail object sits next to the original at `<storage_key>.thumb.webp`.
 
 | Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
 |---|---|---|---|---|---|
@@ -90,6 +105,7 @@ Metadata of an uploaded image (the bytes are in S3/MinIO under `storage_key`), w
 | `width` | `INTEGER` | no | - | - | - |
 | `height` | `INTEGER` | no | - | - | - |
 | `content_hash` | `VARCHAR(64)` | yes | - | - | - |
+| `thumbnail_status` | `VARCHAR(10)` | no | - | - | - |
 
 ### `label_classes`
 
@@ -119,6 +135,23 @@ Axis-aligned bounding boxes in pixel coordinates (`x`, `y` top-left, `w`, `h`). 
 | `w` | `FLOAT` | no | - | - | - |
 | `h` | `FLOAT` | no | - | - | - |
 
+### `image_uploads`
+
+One file of a presigned upload, from the URL being issued to its recorded outcome (`pending`, `ready`, `duplicate`, `failed`). `storage_key` becomes the image's key when the upload is verified; `image_id` is the new image (ready) or the existing one (duplicate). Rows older than `FREEFLOW_UPLOAD_TTL` are garbage collected together with abandoned objects.
+
+| Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
+|---|---|---|---|---|---|
+| `id` | `INTEGER` | no | PK | - | - |
+| `project_id` | `INTEGER` | no | - | projects.id ON DELETE CASCADE | ix_image_uploads_project_id_state |
+| `filename` | `VARCHAR(255)` | no | - | - | - |
+| `storage_key` | `VARCHAR(255)` | no | - | - | - |
+| `content_type` | `VARCHAR(100)` | no | - | - | - |
+| `size` | `BIGINT` | no | - | - | - |
+| `state` | `VARCHAR(10)` | no | - | - | - |
+| `error` | `VARCHAR(500)` | yes | - | - | - |
+| `image_id` | `INTEGER` | yes | - | images.id ON DELETE SET NULL | ix_image_uploads_image_id |
+| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | - | - | - |
+
 ## Indexes
 
 Primary-key and UNIQUE constraints also create indexes implicitly; the table lists the explicitly declared ones.
@@ -128,9 +161,13 @@ Primary-key and UNIQUE constraints also create indexes implicitly; the table lis
 | `ix_projects_owner_id` | `projects` | `owner_id` | no | Lists a user's projects and serves the user -> projects cascade delete (was a sequential scan). |
 | `ix_images_project_id_content_hash` | `images` | `project_id`, `content_hash` | no | Import duplicate check - which of this dataset's hashes does the project already hold (one `= ANY(array)` lookup per import). |
 | `ix_images_project_id_id` | `images` | `project_id`, `id` | no | Ordered scan of a project's images (list and export `ORDER BY id`) without a sort step; also the project -> images cascade. |
+| `ix_images_thumbnail_pending` | `images` | `id` | no | Partial index over `thumbnail_status = 'pending'` rows only - the thumbnail worker's queue (`ORDER BY id LIMIT n FOR UPDATE SKIP LOCKED`) without scanning the whole table; it empties as thumbnails are made. |
 | `ix_label_classes_project_id_position` | `label_classes` | `project_id`, `position` | no | Serves `ORDER BY position` for a project and the renumbering UPDATE after a class delete. |
 | `ix_annotations_class_id` | `annotations` | `class_id` | no | Target of the label class -> annotations cascade; without it deleting a class scanned every annotation. |
 | `ix_annotations_image_id_id` | `annotations` | `image_id`, `id` | no | Ordered per-image reads, the index-only annotation count in list_images, and the image -> annotations cascade. |
+| `ix_image_uploads_created_at_id` | `image_uploads` | `created_at`, `id` | no | Garbage collection of upload sessions walks the oldest first. |
+| `ix_image_uploads_image_id` | `image_uploads` | `image_id` | no | Target of the images -> uploads `ON DELETE SET NULL` cascade; without it deleting an image scanned every upload row. |
+| `ix_image_uploads_project_id_state` | `image_uploads` | `project_id`, `state` | no | Counts a project's unfinished uploads (the per-project cap) and serves the project -> uploads cascade delete. |
 
 ## Delete behaviour
 

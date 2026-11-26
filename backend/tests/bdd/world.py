@@ -33,11 +33,16 @@ class World:
         self.image_ids: dict[str, int] = {}
         self.last_image = 0
         self.exports: tuple[bytes, bytes] = (b"", b"")
+        self.files: dict[str, bytes] = {}  # prepared for a direct upload
+        self.presigned: dict[str, dict[str, Any]] = {}  # filename -> presign entry
+        self.report: dict[str, dict[str, Any]] = {}  # filename -> last complete result
+        self.urls: dict[str, Any] = {}  # last "download URLs" answer
         self.runner.run(self._start(db_url))
 
     async def _start(self, db_url: str) -> None:
-        app = create_app(
-            Settings(database_url=db_url, jwt_secret=TEST_SECRET), MemoryStorage()
+        self.storage = MemoryStorage()
+        app = self.app = create_app(
+            Settings(database_url=db_url, jwt_secret=TEST_SECRET), self.storage
         )
         await self._stack.enter_async_context(app.router.lifespan_context(app))
         await app.state.db.reset()

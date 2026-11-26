@@ -308,19 +308,35 @@ def test_s3_storage_client_configuration(monkeypatch: pytest.MonkeyPatch) -> Non
         return FakeS3()
 
     monkeypatch.setattr("freeflow.storage.boto3.client", fake_client)
-    S3Storage("http://minio:9000", "AKEY", "SKEY", "cfg-bucket")
-    assert calls == [
-        (
-            "client",
-            "s3",
-            {
-                "endpoint_url": "http://minio:9000",
-                "aws_access_key_id": "AKEY",
-                "aws_secret_access_key": "SKEY",
-            },
-        ),
-        ("head", {"Bucket": "cfg-bucket"}),
+    S3Storage(
+        "http://minio:9000",
+        "AKEY",
+        "SKEY",
+        "cfg-bucket",
+        public_endpoint="http://127.0.0.1:9000",
+        region="eu-west-1",
+    )
+    clients: list[dict[str, Any]] = [
+        {"service": c[1], **c[2]}  # type: ignore[dict-item]
+        for c in calls
+        if c[0] == "client"
     ]
+    # one client talks to the bucket, the other only signs for the browser's address
+    assert [c["endpoint_url"] for c in clients] == [
+        "http://minio:9000",
+        "http://127.0.0.1:9000",
+    ]
+    for kw in clients:
+        assert kw["service"] == "s3"
+        assert (kw["aws_access_key_id"], kw["aws_secret_access_key"]) == (
+            "AKEY",
+            "SKEY",
+        )
+        assert kw["region_name"] == "eu-west-1"
+        config = kw["config"]
+        assert config.signature_version == "s3v4"
+        assert config.s3 == {"addressing_style": "path"}
+    assert calls[-1] == ("head", {"Bucket": "cfg-bucket"})
 
 
 # --- ownership lookup precision / query shape ----------------------------------

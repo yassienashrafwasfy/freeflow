@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from freeflow.api import router
 from freeflow.config import Settings
 from freeflow.db import Database
+from freeflow.jobs import BackgroundJobs
 from freeflow.schemas import HealthOut
 from freeflow.storage import S3Storage, Storage
 
@@ -77,8 +78,16 @@ def create_app(
             settings.s3_access_key,
             settings.s3_secret_key,
             settings.s3_bucket,
+            settings.s3_public_endpoint,
+            settings.s3_region,
         )
+        app.state.jobs = None
+        if settings.background_jobs:
+            app.state.jobs = BackgroundJobs(app.state.db, app.state.storage, settings)
+            app.state.jobs.start()
         yield
+        if app.state.jobs is not None:
+            await app.state.jobs.stop()
         await app.state.db.dispose()
 
     app = FastAPI(

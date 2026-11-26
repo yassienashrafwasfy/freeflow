@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import uuid
 import zipfile
 from collections import defaultdict
 from collections.abc import Sequence
-from hashlib import sha256
-from typing import Annotated, Any, Literal
+from dataclasses import dataclass
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import (
     APIRouter,
@@ -21,14 +22,20 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from PIL import Image, UnidentifiedImageError
 from sqlalchemy import String, any_, bindparam, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from freeflow import schemas
-from freeflow.db import AnnotationRow, ImageRow, LabelClass, Project, User
+from freeflow.db import (
+    AnnotationRow,
+    ImageRow,
+    ImageUpload,
+    LabelClass,
+    Project,
+    User,
+)
 from freeflow.domain.archive import Archive, ArchiveError, ArchiveTooLargeError, Limits
 from freeflow.domain.dataset import (
     ImportPlan,
@@ -47,24 +54,22 @@ from freeflow.domain.export import (
 )
 from freeflow.domain.geometry import Box
 from freeflow.domain.importers import Problems
+from freeflow.imaging import (
+    CANONICAL_FORMATS,
+    THUMBNAIL_CONTENT_TYPE,
+    ImageInfo,
+    InvalidImageError,
+    probe_image,
+    thumbnail_key,
+)
 from freeflow.security import hash_password, make_token, read_token, verify_password
 from freeflow.storage import Storage
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 # Primary keys are int32: larger path ids can never exist (and overflow asyncpg).
 _Id = Annotated[int, Path(ge=1, le=schemas.INT32_MAX)]
-
-
-def _probe_image(data: bytes) -> tuple[int, int, str, str]:
-    """Width, height, lowercase format and hex SHA-256 (runs in a worker thread)."""
-    with Image.open(io.BytesIO(data)) as im:
-        return (
-            im.size[0],
-            im.size[1],
-            (im.format or "").lower(),
-            sha256(data).hexdigest(),
-        )
 
 
 _PALETTE = [
@@ -338,12 +343,85 @@ async def delete_class(
 # --- images ---------------------------------------------------------------------
 
 
+def _wake_jobs(request: Request) -> None:
+    """Tell the background worker that new images await thumbnails."""
+    jobs = getattr(request.app.state, "jobs", None)
+    if jobs is not None:
+        jobs.wake()
+
+
+async def _image_outs(
+    session: AsyncSession,
+    storage: Storage,
+    settings: Any,
+    project_id: int,
+    ids: Sequence[int] | None = None,
+) -> list[schemas.ImageOut]:
+    """A project's images (or just ``ids``) with annotation counts and thumbnail URLs.
+
+    One query however many images; the URLs are signed offline in a worker thread
+    (about 0.1 ms each), so the event loop stays free for large projects.
+    """
+    # A correlated count per image touches only this project's annotations via
+    # the (image_id, id) index; a global GROUP BY scanned the whole table.
+    n_annotations = (
+        select(func.count())
+        .where(AnnotationRow.image_id == ImageRow.id)
+        .scalar_subquery()
+    )
+    stmt = (
+        select(
+            ImageRow.id,
+            ImageRow.filename,
+            ImageRow.width,
+            ImageRow.height,
+            ImageRow.storage_key,
+            ImageRow.thumbnail_status,
+            n_annotations,
+        )
+        .where(ImageRow.project_id == project_id)
+        .order_by(ImageRow.id)
+    )
+    if ids is not None:
+        stmt = stmt.where(ImageRow.id.in_(ids))
+    rows = (await session.execute(stmt)).all()
+
+    def build() -> list[schemas.ImageOut]:
+        return [
+            schemas.ImageOut(
+                id=id_,
+                filename=name,
+                width=w,
+                height=h,
+                annotation_count=n,
+                thumbnail_status=status,
+                thumbnail_url=(
+                    storage.presign_get(
+                        thumbnail_key(key),
+                        settings.presign_get_ttl,
+                        THUMBNAIL_CONTENT_TYPE,
+                    )
+                    if status == "ready"
+                    else None
+                ),
+            )
+            for id_, name, w, h, key, status, n in rows
+        ]
+
+    return await asyncio.to_thread(build)
+
+
 @router.post(
     "/projects/{project_id}/images",
     status_code=201,
     response_model=list[schemas.ImageOut],
     tags=["images"],
     summary="Upload images (multipart)",
+    description=(
+        "Simple upload through the API, for a few small files and scripts. For many or"
+        " large files use `POST /projects/{project_id}/uploads` (presigned, straight"
+        " to object storage)."
+    ),
     operation_id="upload_images",
     responses=_responses(400, 401, 404),
 )
@@ -353,23 +431,25 @@ async def upload_images(
     user: _CurrentUser,
     session: _Session,
     storage: _Store,
+    request: Request,
 ) -> list[schemas.ImageOut]:
     await _owned_project(session, user, project_id)
+    max_pixels = request.app.state.settings.image_max_pixels
     rows: list[tuple[ImageRow, bytes]] = []
     for f in files:
         data = await f.read()
         try:
-            width, height, fmt, digest = await asyncio.to_thread(_probe_image, data)
-        except UnidentifiedImageError:
+            info = await asyncio.to_thread(probe_image, data, max_pixels)
+        except InvalidImageError:
             raise HTTPException(400, f"{f.filename} is not a valid image") from None
         row = ImageRow(
             project_id=project_id,
             filename=f.filename or "image",
             storage_key=f"projects/{project_id}/images/{uuid.uuid4().hex}",
-            content_type=f"image/{fmt}",
-            width=width,
-            height=height,
-            content_hash=digest,
+            content_type=info.content_type,
+            width=info.width,
+            height=info.height,
+            content_hash=info.sha256,
         )
         rows.append((row, data))
     session.add_all(r for r, _ in rows)
@@ -381,6 +461,7 @@ async def upload_images(
         )
     )
     await session.commit()
+    _wake_jobs(request)
     return [
         schemas.ImageOut(id=r.id, filename=r.filename, width=r.width, height=r.height)
         for r, _ in rows
@@ -392,41 +473,65 @@ async def upload_images(
     response_model=list[schemas.ImageOut],
     tags=["images"],
     summary="List a project's images",
+    description=(
+        "Each image carries a presigned `thumbnail_url` (null until its thumbnail is"
+        " `ready`). The URL expires after `FREEFLOW_PRESIGN_GET_TTL` seconds (default"
+        " 3600): list again, or ask `GET /images/{image_id}/url`, to renew it."
+    ),
     operation_id="list_images",
     responses=_responses(401, 404),
 )
 async def list_images(
-    project_id: _Id, user: _CurrentUser, session: _Session
+    project_id: _Id, user: _CurrentUser, session: _Session, request: Request
 ) -> list[schemas.ImageOut]:
     await _owned_project(session, user, project_id)
-    # A correlated count per image touches only this project's annotations via
-    # the (image_id, id) index; a global GROUP BY scanned the whole table.
-    n_annotations = (
-        select(func.count())
-        .where(AnnotationRow.image_id == ImageRow.id)
-        .scalar_subquery()
+    return await _image_outs(
+        session, request.app.state.storage, request.app.state.settings, project_id
     )
-    result = await session.execute(
-        select(
-            ImageRow.id,
-            ImageRow.filename,
-            ImageRow.width,
-            ImageRow.height,
-            n_annotations,
-        )
-        .where(ImageRow.project_id == project_id)
-        .order_by(ImageRow.id)
+
+
+@router.get(
+    "/images/{image_id}/url",
+    response_model=schemas.ImageUrlsOut,
+    tags=["images"],
+    summary="Get short-lived download URLs of an image and its thumbnail",
+    description=(
+        "Presigned GET URLs the browser can use directly against object storage (no"
+        " Authorization header, no bytes through this API). They expire after"
+        " `expires_in` seconds."
+    ),
+    operation_id="get_image_urls",
+    responses=_responses(401, 404),
+)
+async def image_urls(
+    image_id: _Id, user: _CurrentUser, session: _Session, request: Request
+) -> schemas.ImageUrlsOut:
+    image = await _owned_image(session, user, image_id)
+    storage: Storage = request.app.state.storage
+    ttl: int = request.app.state.settings.presign_get_ttl
+    return schemas.ImageUrlsOut(
+        url=storage.presign_get(image.storage_key, ttl, image.content_type),
+        thumbnail_url=(
+            storage.presign_get(
+                thumbnail_key(image.storage_key), ttl, THUMBNAIL_CONTENT_TYPE
+            )
+            if image.thumbnail_status == "ready"
+            else None
+        ),
+        expires_in=ttl,
     )
-    return [
-        schemas.ImageOut(id=id_, filename=name, width=w, height=h, annotation_count=n)
-        for id_, name, w, h, n in result.all()
-    ]
 
 
 @router.get(
     "/images/{image_id}/content",
     tags=["images"],
-    summary="Download the original image bytes",
+    summary="Download the original image bytes (fallback)",
+    description=(
+        "Streams the bytes through the API. Kept for non-browser clients and as a"
+        " fallback; the web UI uses presigned URLs (`GET /images/{image_id}/url`),"
+        " which do not load this process."
+    ),
+    deprecated=True,
     operation_id="get_image_content",
     response_class=Response,
     responses={
@@ -446,6 +551,292 @@ async def image_content(
         media_type=image.content_type,
         headers={"Cache-Control": "private, max-age=86400"},
     )
+
+
+# --- presigned (direct-to-storage) uploads -------------------------------------------
+
+
+@router.post(
+    "/projects/{project_id}/uploads",
+    status_code=201,
+    response_model=schemas.UploadsOut,
+    tags=["images"],
+    summary="Get presigned URLs to upload images straight to object storage",
+    description=(
+        "Declare up to 100 files (name, type, exact size) and receive one presigned PUT"
+        " URL per file. `PUT` each file's bytes to its `url` with the returned headers"
+        " (the length and type are signed, storage refuses anything else), then call"
+        " `POST /projects/{project_id}/uploads/complete`. Nothing is an image of the"
+        " project until `complete` has verified it; unfinished uploads are removed"
+        " after `FREEFLOW_UPLOAD_TTL` seconds."
+    ),
+    operation_id="create_uploads",
+    responses=_responses(400, 401, 404, 409, 413),
+)
+async def create_uploads(
+    project_id: _Id,
+    body: schemas.UploadsIn,
+    user: _CurrentUser,
+    session: _Session,
+    storage: _Store,
+    request: Request,
+) -> schemas.UploadsOut:
+    await _owned_project(session, user, project_id)
+    settings = request.app.state.settings
+    for f in body.files:
+        if f.size > settings.upload_max_bytes:
+            raise HTTPException(
+                413, f"{f.filename} is larger than {settings.upload_max_bytes} bytes"
+            )
+    pending = await session.scalar(
+        select(func.count()).where(
+            ImageUpload.project_id == project_id, ImageUpload.state == "pending"
+        )
+    )
+    if (pending or 0) + len(body.files) > settings.upload_max_pending:
+        raise HTTPException(
+            409,
+            f"more than {settings.upload_max_pending} unfinished uploads in this"
+            " project; complete or wait for them to expire",
+        )
+    rows = [
+        ImageUpload(
+            project_id=project_id,
+            filename=f.filename,
+            storage_key=f"projects/{project_id}/images/{uuid.uuid4().hex}",
+            content_type=f.content_type,
+            size=f.size,
+        )
+        for f in body.files
+    ]
+    session.add_all(rows)
+    await session.flush()  # single batched INSERT ... RETURNING
+    await session.commit()
+    ttl: int = settings.presign_put_ttl
+
+    def sign() -> list[schemas.PresignedUploadOut]:
+        out = []
+        for r in rows:
+            put = storage.presign_put(r.storage_key, r.content_type, r.size, ttl)
+            out.append(
+                schemas.PresignedUploadOut(
+                    upload_id=r.id,
+                    filename=r.filename,
+                    url=put.url,
+                    headers=put.headers,
+                    expires_in=ttl,
+                )
+            )
+        return out
+
+    return schemas.UploadsOut(uploads=await asyncio.to_thread(sign))
+
+
+_VERIFY_CONCURRENCY = 4  # objects downloaded and decoded at once (bounds memory)
+
+
+@dataclass(frozen=True, slots=True)
+class _Verdict:
+    kind: Literal["verified", "failed", "pending"]
+    error: str | None = None
+    info: ImageInfo | None = None
+
+
+def _verify_upload(
+    storage: Storage, key: str, declared: int, max_bytes: int, max_pixels: int
+) -> _Verdict:
+    """Is the object at ``key`` the image that was announced? (worker thread)"""
+    try:
+        head = storage.head(key)
+        if head is None:
+            return _Verdict("pending", "object not uploaded yet")
+        if head.size != declared:
+            return _Verdict(
+                "failed",
+                f"size mismatch: declared {declared} bytes, stored {head.size}",
+            )
+        if head.size > max_bytes:
+            return _Verdict("failed", f"larger than {max_bytes} bytes")
+        data = storage.get(key)
+    except Exception as e:  # storage hiccup: let the client retry, do not condemn
+        log.warning("verifying %s failed: %s", key, e)
+        return _Verdict("pending", f"storage unavailable ({type(e).__name__}); retry")
+    try:
+        info = probe_image(data, max_pixels)
+    except InvalidImageError as e:
+        return _Verdict("failed", f"not a valid image: {e}"[:500])
+    if info.format not in CANONICAL_FORMATS:
+        return _Verdict("failed", f"unsupported image format {info.format}")
+    return _Verdict("verified", info=info)
+
+
+@router.post(
+    "/projects/{project_id}/uploads/complete",
+    response_model=schemas.CompleteOut,
+    tags=["images"],
+    summary="Verify finished direct uploads and turn them into images",
+    description=(
+        "For each upload id: the object must exist with the declared size and decode as"
+        " an image. Verified files become images (thumbnails are generated in the"
+        " background); a file whose SHA-256 is already in the project is skipped and"
+        " reported as `duplicate`. The answer is a per-file report, so one bad file"
+        " does not fail the others. Calling again with the same ids is safe: finished"
+        " uploads"
+        " return their recorded result, `pending` ones are checked again."
+    ),
+    operation_id="complete_uploads",
+    responses=_responses(400, 401, 404),
+)
+async def complete_uploads(
+    project_id: _Id,
+    body: schemas.CompleteIn,
+    user: _CurrentUser,
+    session: _Session,
+    storage: _Store,
+    request: Request,
+) -> schemas.CompleteOut:
+    await _owned_project(session, user, project_id)
+    settings = request.app.state.settings
+    order = list(dict.fromkeys(body.upload_ids))  # de-duplicated, request order
+    # Row locks: a concurrent retry of the same ids waits, then sees the outcome.
+    uploads = {
+        u.id: u
+        for u in await session.scalars(
+            select(ImageUpload)
+            .where(ImageUpload.project_id == project_id, ImageUpload.id.in_(order))
+            .order_by(ImageUpload.id)
+            .with_for_update()
+        )
+    }
+    todo = [u for u in uploads.values() if u.state == "pending"]
+    gate = asyncio.Semaphore(_VERIFY_CONCURRENCY)
+
+    async def check(u: ImageUpload) -> _Verdict:
+        async with gate:
+            return await asyncio.to_thread(
+                _verify_upload,
+                storage,
+                u.storage_key,
+                u.size,
+                settings.upload_max_bytes,
+                settings.image_max_pixels,
+            )
+
+    verdicts = dict(
+        zip(
+            (u.id for u in todo),
+            await asyncio.gather(*(check(u) for u in todo)),
+            strict=True,
+        )
+    )
+
+    # Outcome per upload id: (state, error, image_id) for everything that changes.
+    outcome: dict[int, tuple[str, str | None, int | None]] = {}
+    verified = [
+        (u, verdicts[u.id].info) for u in todo if verdicts[u.id].kind == "verified"
+    ]
+    for u in todo:
+        v = verdicts[u.id]
+        if v.kind == "failed":
+            outcome[u.id] = ("failed", v.error, None)
+    new_rows: dict[str, ImageRow] = {}  # sha256 -> the image this batch creates for it
+    creator: dict[str, int] = {}  # sha256 -> id of the upload that creates it
+    later_dupes: list[tuple[int, str]] = []
+    if verified:
+        hashes = sorted({i.sha256 for _, i in verified if i is not None})
+        known = {
+            h: id_
+            for id_, h in (
+                await session.execute(
+                    select(ImageRow.id, ImageRow.content_hash).where(
+                        ImageRow.project_id == project_id,
+                        ImageRow.content_hash
+                        == any_(bindparam("hashes", hashes, type_=ARRAY(String))),
+                    )
+                )
+            ).all()
+        }
+        for u, info in verified:
+            assert info is not None  # noqa: S101 - narrowing for mypy
+            if info.sha256 in known:
+                outcome[u.id] = ("duplicate", None, known[info.sha256])
+            elif info.sha256 in new_rows:
+                later_dupes.append((u.id, info.sha256))
+            else:
+                new_rows[info.sha256] = ImageRow(
+                    project_id=project_id,
+                    filename=u.filename,
+                    storage_key=u.storage_key,  # the uploaded object *is* the image
+                    content_type=info.content_type,
+                    width=info.width,
+                    height=info.height,
+                    content_hash=info.sha256,
+                )
+                creator[info.sha256] = u.id
+        session.add_all(new_rows.values())
+        await session.flush()  # single batched INSERT ... RETURNING
+        for digest, upload_id in creator.items():
+            outcome[upload_id] = ("ready", None, new_rows[digest].id)
+        for upload_id, digest in later_dupes:
+            outcome[upload_id] = ("duplicate", None, new_rows[digest].id)
+    if outcome:
+        await session.execute(
+            update(ImageUpload),
+            [
+                {"id": i, "state": s, "error": e, "image_id": img}
+                for i, (s, e, img) in outcome.items()
+            ],
+        )
+    await session.commit()
+
+    discarded = [
+        uploads[i].storage_key for i, (s, _, _) in outcome.items() if s != "ready"
+    ]
+    if discarded:  # best effort: the cleanup job removes what this misses
+        try:
+            await asyncio.to_thread(storage.delete, discarded)
+        except Exception as e:
+            log.warning("could not delete %d rejected objects: %s", len(discarded), e)
+    if new_rows:
+        _wake_jobs(request)
+
+    final = {
+        i: outcome.get(i) or (u.state, u.error, u.image_id) for i, u in uploads.items()
+    }
+    ready_ids = [img for s, _, img in final.values() if s == "ready" and img]
+    images = (
+        {
+            im.id: im
+            for im in await _image_outs(
+                session, storage, settings, project_id, ready_ids
+            )
+        }
+        if ready_ids
+        else {}
+    )
+    results = []
+    for i in order:
+        if i not in uploads:
+            results.append(
+                schemas.UploadResultOut(
+                    upload_id=i, status="failed", error="unknown upload"
+                )
+            )
+            continue
+        state, error, image_id = final[i]
+        if i in verdicts and verdicts[i].kind == "pending":
+            state, error = "pending", verdicts[i].error
+        results.append(
+            schemas.UploadResultOut(
+                upload_id=i,
+                filename=uploads[i].filename,
+                status=cast(Any, state),
+                image=images.get(image_id) if state == "ready" and image_id else None,
+                duplicate_of=image_id if state == "duplicate" else None,
+                error=error,
+            )
+        )
+    return schemas.CompleteOut(results=results)
 
 
 # --- annotations ------------------------------------------------------------------
@@ -818,7 +1209,10 @@ async def import_project(
         plan = await asyncio.to_thread(
             plan_import, archive, format, schemas.MAX_BOXES_PER_IMAGE
         )
-        return await _persist_import(session, storage, archive, project_id, plan)
+        imported = await _persist_import(session, storage, archive, project_id, plan)
+        if imported.images_imported:
+            _wake_jobs(request)
+        return imported
     except ArchiveError as e:
         raise HTTPException(400, str(e)) from None
     except ArchiveTooLargeError as e:

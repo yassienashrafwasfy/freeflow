@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, type AnnT, type ClassT, type ImageT } from "../lib/api";
+import { api, type AnnT, type ClassT, type ImageT, type PresignedT } from "../lib/api";
+import { THUMB_POLL_LIMIT, THUMB_POLL_MS } from "../lib/useLabeler";
 import { CANVAS, SCALE, cls, img, installCanvas, installImage, type FakeCtx } from "../test/canvas";
 import { Labeler } from "./Labeler";
 
@@ -51,7 +52,7 @@ async function setup({
   a.images.mockResolvedValue(images);
   a.annotations.mockImplementation((id) => Promise.resolve(anns[id] ?? []));
   a.saveAnnotations.mockResolvedValue([]);
-  a.imageBlobUrl.mockResolvedValue("blob:x");
+  a.imageUrl.mockResolvedValue("blob:x");
   a.exportUrl.mockImplementation((pid, fmt) => `/api/projects/${String(pid)}/export?format=${fmt}`);
   const onExit = vi.fn();
   const user = userEvent.setup({ delay: null });
@@ -75,6 +76,24 @@ const draw = (x1: number, y1: number, x2: number, y2: number) => {
   up();
 };
 const lastSave = () => a.saveAnnotations.mock.lastCall;
+
+/** One presigned slot (upload id 7) that completes into `images[0]`. */
+function mockDirectUpload(images: ImageT[]) {
+  a.presignUploads.mockResolvedValue([
+    {
+      upload_id: 7,
+      filename: images[0]?.filename ?? "",
+      method: "PUT",
+      url: "https://s3.test/put/7",
+      headers: { "Content-Type": "image/png" },
+      expires_in: 900,
+    },
+  ]);
+  a.putObject.mockResolvedValue();
+  a.completeUploads.mockResolvedValue(
+    images.map((image) => ({ upload_id: 7, filename: image.filename, status: "ready", image })),
+  );
+}
 
 beforeEach(() => {
   failImages = false;
@@ -107,8 +126,8 @@ describe("Labeler loading and rendering", () => {
 
   it("prefetches the next image", async () => {
     await setup();
-    expect(a.imageBlobUrl).toHaveBeenCalledWith(1);
-    expect(a.imageBlobUrl).toHaveBeenCalledWith(2);
+    expect(a.imageUrl).toHaveBeenCalledWith(1);
+    expect(a.imageUrl).toHaveBeenCalledWith(2);
   });
 
   it("falls back to white for boxes whose class is unknown", async () => {
@@ -167,7 +186,7 @@ describe("Labeler loading and rendering", () => {
     a.classes.mockResolvedValue([cls(1, "cat")]);
     a.images.mockResolvedValue([img(1)]);
     a.annotations.mockReturnValue(d.promise);
-    a.imageBlobUrl.mockResolvedValue("blob:x");
+    a.imageUrl.mockResolvedValue("blob:x");
     const { unmount } = render(<Labeler project={project} onExit={vi.fn()} />);
     await flush();
     unmount();
@@ -640,7 +659,7 @@ describe("Labeler navigation", () => {
     key("d");
     key("a");
     await flush();
-    a.upload.mockResolvedValue([img(5, "new.png")]);
+    mockDirectUpload([img(5, "new.png")]);
     await user.upload(
       screen.getByLabelText("upload"),
       new File(["x"], "new.png", { type: "image/png" }),
@@ -652,46 +671,91 @@ describe("Labeler navigation", () => {
 });
 
 describe("Labeler upload and classes", () => {
-  it("uploads the chosen files and appends the new images", async () => {
+  it("uploads the chosen files straight to storage and appends the new images", async () => {
     const { user } = await setup();
-    a.upload.mockResolvedValue([img(3, "c.png")]);
+    mockDirectUpload([img(3, "c.png")]);
     const files = [new File(["x"], "c.png", { type: "image/png" })];
     await user.upload(screen.getByLabelText("upload"), files);
     await flush();
-    expect(a.upload).toHaveBeenCalledWith(1, files);
+    expect(a.presignUploads).toHaveBeenCalledWith(1, [
+      { filename: "c.png", content_type: "image/png", size: 1 },
+    ]);
+    expect(a.putObject).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "https://s3.test/put/7" }),
+      files[0],
+      expect.any(Function),
+    );
+    expect(a.completeUploads).toHaveBeenCalledWith(1, [7]);
     expect(screen.getByRole("button", { name: /c\.png/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /img1\.png/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("upload progress")).toHaveTextContent("added");
   });
 
   it("does not call the API when no file is chosen", async () => {
     await setup();
     fireEvent.change(screen.getByLabelText("upload"), { target: { files: [] } });
     await flush();
-    expect(a.upload).not.toHaveBeenCalled();
+    expect(a.presignUploads).not.toHaveBeenCalled();
   });
 
   it("treats a change event without a file list as no files", async () => {
     await setup();
     fireEvent.change(screen.getByLabelText("upload"), { target: { files: null } });
     await flush();
-    expect(a.upload).not.toHaveBeenCalled();
+    expect(a.presignUploads).not.toHaveBeenCalled();
   });
 
-  it("reports upload failures", async () => {
+  it("shows a per-file error when the upload fails and lets the list be cleared", async () => {
     const { user } = await setup();
-    a.upload.mockRejectedValue(new Error("too big"));
+    a.presignUploads.mockRejectedValue(new Error("too big"));
     await user.upload(
       screen.getByLabelText("upload"),
       new File(["x"], "c.png", { type: "image/png" }),
     );
     await flush();
-    expect(screen.getByRole("alert")).toHaveTextContent("too big");
+    expect(screen.getByLabelText("upload progress")).toHaveTextContent("c.pngfailedtoo big");
+    await user.click(screen.getByRole("button", { name: "Clear list" }));
+    expect(screen.queryByLabelText("upload progress")).not.toBeInTheDocument();
+  });
+
+  it("reports each file on its own row, including ones refused before upload", async () => {
+    await setup();
+    mockDirectUpload([img(3, "c.png")]);
+    fireEvent.change(screen.getByLabelText("upload"), {
+      target: {
+        files: [
+          new File(["x"], "c.png", { type: "image/png" }),
+          new File(["x"], "notes.txt", { type: "text/plain" }),
+        ],
+      },
+    });
+    await flush();
+    const rows = screen.getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("c.pngadded");
+    expect(rows[1]).toHaveTextContent("notes.txtfailednot a supported image type");
+  });
+
+  it("disables the picker while an upload runs and hides Clear until it is done", async () => {
+    const { user } = await setup();
+    const gate = deferred<PresignedT[]>();
+    a.presignUploads.mockReturnValue(gate.promise);
+    await user.upload(
+      screen.getByLabelText("upload"),
+      new File(["x"], "c.png", { type: "image/png" }),
+    );
+    await flush();
+    expect(screen.getByLabelText("upload")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Clear list" })).not.toBeInTheDocument();
+    gate.reject(new Error("stop"));
+    await flush();
+    expect(screen.getByLabelText("upload")).toBeEnabled();
   });
 
   it("uploading does not reload the image or discard unsaved boxes (regression)", async () => {
     const { user } = await setup();
     draw(10, 10, 40, 30);
-    a.upload.mockResolvedValue([img(3, "c.png")]);
+    mockDirectUpload([img(3, "c.png")]);
     await user.upload(
       screen.getByLabelText("upload"),
       new File(["x"], "c.png", { type: "image/png" }),
@@ -762,5 +826,66 @@ describe("Labeler upload and classes", () => {
     key("z", { ctrlKey: true });
     await tick(400);
     expect(a.saveAnnotations).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Labeler thumbnails", () => {
+  const thumb = (id: number, url: string | null, status: ImageT["thumbnail_status"] = "ready") => ({
+    ...img(id),
+    thumbnail_url: url,
+    thumbnail_status: status,
+  });
+
+  it("shows the thumbnail next to the name, and a blank where there is none", async () => {
+    await setup({ images: [thumb(1, "https://s3.test/t/1"), thumb(2, null, "failed")] });
+    const first = screen.getByRole("button", { name: /img1\.png/ });
+    expect(first.querySelector("img")).toHaveAttribute("src", "https://s3.test/t/1");
+    expect(first.querySelector("img")).toHaveAttribute("loading", "lazy");
+    const second = screen.getByRole("button", { name: /img2\.png/ });
+    expect(second.querySelector("img")).toBeNull();
+    expect(second.querySelector(".thumb-blank")).not.toBeNull();
+  });
+
+  it("polls while thumbnails are pending and takes over only the thumbnail fields", async () => {
+    await setup({ images: [thumb(1, null, "pending"), thumb(2, "https://s3.test/t/2")] });
+    expect(a.images).toHaveBeenCalledTimes(1);
+    a.images.mockResolvedValue([
+      { ...thumb(1, "https://s3.test/t/1"), annotation_count: 99 },
+      thumb(2, "https://s3.test/t/2"),
+    ]);
+    await tick(THUMB_POLL_MS);
+    expect(a.images).toHaveBeenCalledTimes(2);
+    const first = screen.getByRole("button", { name: /img1\.png/ });
+    expect(first.querySelector("img")).toHaveAttribute("src", "https://s3.test/t/1");
+    // the count belongs to local edits and is not overwritten by the poll
+    expect(first).not.toHaveTextContent("99");
+    // nothing pending any more: polling stops
+    await tick(THUMB_POLL_MS * 3);
+    expect(a.images).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores images the poll no longer returns and gives up after the limit", async () => {
+    await setup({ images: [thumb(1, null, "pending")] });
+    a.images.mockResolvedValue([]);
+    for (let i = 0; i < THUMB_POLL_LIMIT + 5; i++) await tick(THUMB_POLL_MS);
+    expect(a.images).toHaveBeenCalledTimes(1 + THUMB_POLL_LIMIT);
+  });
+
+  it("shows a failed thumbnail as blank after polling", async () => {
+    await setup({ images: [thumb(1, null, "pending")] });
+    a.images.mockResolvedValue([thumb(1, null, "failed")]);
+    await tick(THUMB_POLL_MS);
+    expect(
+      screen.getByRole("button", { name: /img1\.png/ }).querySelector(".thumb-blank"),
+    ).not.toBeNull();
+    await tick(THUMB_POLL_MS * 3);
+    expect(a.images).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a failing poll", async () => {
+    await setup({ images: [thumb(1, null, "pending")] });
+    a.images.mockRejectedValue(new Error("offline"));
+    await tick(THUMB_POLL_MS);
+    expect(screen.getByRole("alert")).toHaveTextContent("offline");
   });
 });

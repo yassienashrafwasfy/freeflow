@@ -19,7 +19,7 @@ from freeflow.migrate import BASELINE, alembic_config, upgrade
 from freeflow.storage import MemoryStorage
 from tests.conftest import ADMIN_DB, PG_HOST, TEST_SECRET
 
-HEAD = "0002"
+HEAD = "0003"
 
 
 @pytest.fixture

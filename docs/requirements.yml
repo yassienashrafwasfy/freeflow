@@ -69,12 +69,68 @@ requirements:
     code: [backend/src/freeflow/api.py, backend/src/freeflow/storage.py]
   - id: REQ-IMG-002
     title: List images and fetch their bytes
-    story: As a labeler I can list a project's images with annotation counts and download each image.
+    story: As a labeler I can list a project's images with annotation counts and download each image; GET /images/{id}/content stays as a deprecated proxy for clients that cannot follow presigned URLs.
     operations: [list_images, get_image_content]
     tests:
       - backend/tests/api/test_images_api.py::test_image_bytes_roundtrip
       - backend/tests/api/test_images_api.py::test_upload_reads_dimensions_and_lists_in_order
     code: [backend/src/freeflow/api.py, backend/src/freeflow/storage.py]
+  - id: REQ-IMG-003
+    title: Presigned download URLs
+    story: As a labeler I get short-lived presigned URLs for an image and its thumbnail, so the browser loads bytes straight from object storage; other users' images answer 404.
+    operations: [get_image_urls]
+    tests:
+      - backend/tests/api/test_thumbnails.py::test_list_returns_working_thumbnail_urls
+      - backend/tests/api/test_thumbnails.py::test_image_urls_give_original_and_thumbnail_with_expiry
+      - backend/tests/api/test_thumbnails.py::test_other_users_cannot_get_urls_and_ids_must_exist
+      - backend/tests/api/test_uploads_api.py::test_image_urls_and_list_are_constant_in_queries
+      - backend/tests/unit/test_storage_presign.py
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/storage.py]
+  - id: REQ-IMG-004
+    title: Presigned bulk upload
+    story: As a labeler I ask for upload URLs for up to 100 files (name, type and size validated), PUT each file straight to object storage, and storage itself enforces the announced size and type.
+    operations: [create_uploads]
+    tests:
+      - backend/tests/api/test_uploads_api.py::test_presign_*
+      - backend/tests/api/test_uploads_api.py::test_put_must_match_the_declared_size_and_type
+      - backend/tests/api/test_uploads_api.py::test_oversized_files_are_413_and_nothing_is_created
+      - backend/tests/api/test_uploads_api.py::test_unfinished_uploads_per_project_are_capped
+      - backend/tests/api/test_uploads_api.py::test_finished_uploads_do_not_count_against_the_cap
+      - backend/tests/unit/test_storage_presign.py
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/storage.py, backend/src/freeflow/schemas.py]
+  - id: REQ-IMG-005
+    title: Verified completion of uploads
+    story: As a labeler I complete a batch and get one report line per file; each object is checked (exists, size, decodes, dimensions, sha256), duplicates of existing images are skipped like in import, and retrying is safe.
+    operations: [complete_uploads]
+    tests:
+      - backend/tests/api/test_uploads_api.py::test_complete_*
+      - backend/tests/api/test_uploads_api.py::test_formats_outside_the_whitelist_are_rejected
+      - backend/tests/api/test_uploads_api.py::test_images_over_the_pixel_limit_are_rejected
+      - backend/tests/api/test_uploads_api.py::test_object_*
+      - backend/tests/api/test_uploads_api.py::test_storage_errors_leave_the_upload_pending_not_failed
+      - backend/tests/api/test_uploads_api.py::test_a_file_already_in_the_project_is_skipped_and_reported
+      - backend/tests/api/test_uploads_api.py::test_duplicates_against_multipart_uploads_and_within_one_batch
+      - backend/tests/api/test_uploads_api.py::test_the_same_bytes_in_another_project_are_not_duplicates
+      - backend/tests/api/test_uploads_api.py::test_completing_twice_returns_the_same_result_and_creates_nothing_new
+      - backend/tests/api/test_uploads_api.py::test_duplicate_ids_in_one_call_are_handled_once
+      - backend/tests/api/test_uploads_api.py::test_concurrent_completes_create_one_image
+      - backend/tests/api/test_uploads_api.py::test_unknown_and_foreign_project_upload_ids_are_reported_not_5xx
+      - backend/tests/api/test_uploads_api.py::test_presign_and_complete_use_a_constant_number_of_queries
+      - backend/tests/unit/test_imaging.py
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/imaging.py, backend/src/freeflow/db.py]
+  - id: REQ-IMG-006
+    title: Thumbnails
+    story: As a labeler every image gets a WebP thumbnail of at most 256 px; a failure only sets a status and never breaks the image.
+    operations: []
+    tests:
+      - backend/tests/api/test_thumbnails.py::test_new_images_*
+      - backend/tests/api/test_thumbnails.py::test_the_thumbnail_edge_is_configurable
+      - backend/tests/api/test_thumbnails.py::test_a_batch_is_limited_and_the_rest_waits
+      - backend/tests/api/test_thumbnails.py::test_images_from_every_source_get_thumbnails
+      - backend/tests/api/test_thumbnails.py::test_unreadable_and_missing_originals_are_marked_failed_without_blocking
+      - backend/tests/api/test_thumbnails.py::test_decompression_bombs_fail_the_thumbnail_not_the_process
+      - backend/tests/unit/test_imaging.py
+    code: [backend/src/freeflow/thumbnails.py, backend/src/freeflow/imaging.py, backend/src/freeflow/api.py]
   - id: REQ-LBL-001
     title: Annotation read and replace
     story: As a labeler I can save the boxes of an image (replacing the previous set) and read them back.
@@ -254,6 +310,28 @@ requirements:
     tests:
       - backend/tests/api/test_backfill.py
     code: [backend/src/freeflow/backfill.py, scripts/backfill-hashes.sh]
+  - id: REQ-OPS-006
+    title: Thumbnail backfill and background worker
+    story: As an operator I can run scripts/backfill-thumbnails.sh to thumbnail images that predate the feature (safe to rerun, prints progress, skips unreadable files), and an in-process worker keeps new images current.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_thumbnails.py::test_backfill_*
+      - backend/tests/api/test_thumbnails.py::test_rows_that_predate_thumbnails_are_picked_up
+      - backend/tests/api/test_thumbnails.py::test_the_worker_*
+      - backend/tests/api/test_thumbnails.py::test_stop_before_start_is_a_noop_and_jobs_are_off_in_tests
+    code: [backend/src/freeflow/thumbnails.py, backend/src/freeflow/jobs.py, scripts/backfill-thumbnails.sh]
+  - id: REQ-OPS-007
+    title: Abandoned upload cleanup
+    story: As an operator, upload sessions that never completed are removed together with their stray objects after a day, by the worker or scripts/cleanup-uploads.sh.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_uploads_api.py::test_cleanup_*
+      - backend/tests/api/test_uploads_api.py::test_deleting_the_project_cascades_to_uploads
+      - backend/tests/api/test_uploads_cleanup.py
+      - backend/tests/api/test_thumbnails.py::test_the_worker_collects_abandoned_uploads
+    code: [backend/src/freeflow/maintenance.py, backend/src/freeflow/jobs.py, scripts/cleanup-uploads.sh]
   - id: REQ-UI-001
     title: Browser login and project list
     story: As a user I can log in from the browser and see my projects; failures show an error.
@@ -285,6 +363,21 @@ requirements:
       - frontend/tests/labeling.test.tsx
       - frontend/src/lib/api.test.ts
     code: [frontend/src/components/Labeler.tsx, frontend/src/lib/api.ts]
+  - id: REQ-UI-004
+    title: Bulk uploader and thumbnails in the browser
+    story: As a labeler I pick many images at once; they go straight to object storage a few at a time with per-file progress, a skipped duplicate or an error per file, and the side list shows their thumbnails.
+    operations: []
+    tests:
+      - frontend/src/lib/uploader.test.ts
+      - frontend/src/components/Labeler.test.tsx
+      - frontend/src/lib/api.test.ts
+      - frontend/tests/labeling.test.tsx
+    code:
+      - frontend/src/lib/uploader.ts
+      - frontend/src/components/BulkUpload.tsx
+      - frontend/src/components/Labeler.tsx
+      - frontend/src/lib/useLabeler.ts
+      - frontend/src/lib/api.ts
   - id: REQ-OPS-001
     title: Health endpoint
     story: As an operator I can probe /healthz for liveness and wire it into container healthchecks.
@@ -331,3 +424,14 @@ requirements:
       - backend/tests/api/test_auth_edges.py::test_malformed_authorization_headers
       - backend/tests/api/test_auth_edges.py::test_password_hashing_does_not_block_event_loop
     code: [backend/src/freeflow/security.py, backend/src/freeflow/api.py]
+  - id: REQ-SEC-003
+    title: Presigned URL security
+    story: As an operator, presigned URLs are scoped to one object, one method, a short expiry and the declared size and type; ownership is checked before anything is signed, and other users get 404.
+    operations: []
+    tests:
+      - backend/tests/api/test_uploads_api.py::test_presigned_put_url_expires_after_the_ttl
+      - backend/tests/api/test_uploads_api.py::test_put_must_match_the_declared_size_and_type
+      - backend/tests/api/test_uploads_api.py::test_other_users_get_404_for_presign_complete_and_urls
+      - backend/tests/api/test_uploads_api.py::test_uploads_need_a_token
+      - backend/tests/unit/test_storage_presign.py
+    code: [backend/src/freeflow/storage.py, backend/src/freeflow/api.py, docker-compose.yml]

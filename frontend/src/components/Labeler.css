@@ -1,0 +1,21 @@
+.thumb {
+  align-items: center;
+  gap: 6px;
+}
+.thumb-img,
+.thumb-blank {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 3px;
+  background: #2a2a2a;
+}
+.thumb-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}

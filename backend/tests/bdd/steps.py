@@ -266,6 +266,23 @@ def intruder(world: World, email: str, what: str) -> None:
         "list the project's classes": ("GET", f"/api/projects/{pid}/classes", {}),
         "list the project's images": ("GET", f"/api/projects/{pid}/images", {}),
         "download the image": ("GET", f"/api/images/{iid}/content", {}),
+        "get the image's download URLs": ("GET", f"/api/images/{iid}/url", {}),
+        "request upload URLs": (
+            "POST",
+            f"/api/projects/{pid}/uploads",
+            {
+                "json": {
+                    "files": [
+                        {"filename": "x.png", "content_type": "image/png", "size": 9}
+                    ]
+                }
+            },
+        ),
+        "complete uploads": (
+            "POST",
+            f"/api/projects/{pid}/uploads/complete",
+            {"json": {"upload_ids": [1]}},
+        ),
         "read the annotations": ("GET", f"/api/images/{iid}/annotations", {}),
         "overwrite the annotations": (
             "PUT",

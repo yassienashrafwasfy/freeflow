@@ -94,6 +94,7 @@ markers = [
   "privacy: per-user isolation scenarios",
   "export: COCO/YOLO/VOC export scenarios",
   "importing: COCO/YOLO/VOC zip import scenarios",
+  "uploads: presigned direct uploads, download URLs and thumbnails scenarios",
 ]
 
 [tool.coverage.run]

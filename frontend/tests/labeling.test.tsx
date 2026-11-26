@@ -106,17 +106,94 @@ describeFeature(feature, ({ AfterEachScenario, Background, Scenario }) => {
     });
   });
 
+  const uploadFiles = async (files: File[]) => {
+    await user.upload(screen.getByLabelText("upload"), files);
+  };
+  const imageListShows = async (names: string) => {
+    for (const name of names.split(", ")) {
+      expect(await screen.findByRole("button", { name: new RegExp(name) })).toBeInTheDocument();
+    }
+  };
+  const uploadListSays = async (name: string, verdict: string) => {
+    await waitFor(() => {
+      const row = screen.getByText(name, { selector: ".bulk-name" }).closest("li");
+      expect(row).toHaveTextContent(verdict);
+    });
+  };
+
   Scenario("Uploading an image", ({ Given, And, When, Then }) => {
     Given("I am logged in", loggedIn);
     And("I opened the project {string}", openPets);
-    When("I upload the image {string}", async (_c, name: string) => {
-      await user.upload(
-        screen.getByLabelText("upload"),
-        new File(["x"], name, { type: "image/png" }),
+    When("I upload the image {string}", (_c, name: string) =>
+      uploadFiles([new File(["x"], name, { type: "image/png" })]),
+    );
+    Then("the image list shows {string}", (_c, name: string) => imageListShows(name));
+  });
+
+  Scenario("Uploading several images shows a result for each", ({ Given, And, When, Then }) => {
+    Given("I am logged in", loggedIn);
+    And("I opened the project {string}", openPets);
+    When("I upload the images {string}", (_c, names: string) =>
+      uploadFiles(names.split(", ").map((n) => new File(["x"], n, { type: "image/png" }))),
+    );
+    Then("the image list shows {string}", (_c, names: string) => imageListShows(names));
+    And(
+      "the upload list says all of {string} are {string}",
+      async (_c, names: string, v: string) => {
+        for (const n of names.split(", ")) await uploadListSays(n, v);
+      },
+    );
+  });
+
+  Scenario(
+    "An image that is already in the project is reported as skipped",
+    ({ Given, And, When, Then }) => {
+      Given("I am logged in", loggedIn);
+      And("I opened the project {string}", openPets);
+      When("I upload the image {string}", (_c, name: string) =>
+        uploadFiles([new File(["x"], name, { type: "image/png" })]),
       );
-    });
-    Then("the image list shows {string}", async (_c, name: string) => {
-      expect(await screen.findByRole("button", { name: new RegExp(name) })).toBeInTheDocument();
+      Then("the upload list says {string} is {string}", (_c, n: string, v: string) =>
+        uploadListSays(n, v),
+      );
+      And("the image list has {int} entry named {string}", (_c, count: number, name: string) => {
+        const entries = screen
+          .getAllByRole("button")
+          .filter((b) => b.className.includes("thumb") && b.textContent.includes(name));
+        expect(entries).toHaveLength(count);
+      });
+    },
+  );
+
+  Scenario(
+    "A file that is not an image is refused before anything is sent",
+    ({ Given, And, When, Then }) => {
+      Given("I am logged in", loggedIn);
+      And("I opened the project {string}", openPets);
+      When("I upload the file {string} of type {string}", (_c, name: string, type: string) => {
+        // userEvent would drop it because of the input's accept filter, as a browser dialog would
+        fireEvent.change(screen.getByLabelText("upload"), {
+          target: { files: [new File(["x"], name, { type })] },
+        });
+      });
+      Then("the upload list says {string} is {string}", (_c, n: string, v: string) =>
+        uploadListSays(n, v),
+      );
+      And("the upload list shows the error {string}", async (_c, text: string) => {
+        expect(await screen.findByText(text)).toBeInTheDocument();
+      });
+    },
+  );
+
+  Scenario("The image list shows thumbnails", ({ Given, And, Then }) => {
+    Given("I am logged in", loggedIn);
+    And("I opened the project {string}", openPets);
+    Then("the image list shows a thumbnail for {string}", (_c, name: string) => {
+      const button = screen.getByRole("button", { name: new RegExp(name) });
+      expect(button.querySelector("img")).toHaveAttribute(
+        "src",
+        expect.stringContaining("/thumbs/"),
+      );
     });
   });
 
