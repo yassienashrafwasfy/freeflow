@@ -79,7 +79,7 @@ plugins = ["pydantic.mypy"]
 mypy_path = "src:../tools"
 
 [[tool.mypy.overrides]]
-module = ["asyncpg"]
+module = ["asyncpg", "albumentations", "albumentations.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
