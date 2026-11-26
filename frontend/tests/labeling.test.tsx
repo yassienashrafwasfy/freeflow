@@ -19,9 +19,9 @@ const canvas = () => screen.getByLabelText("canvas");
 const at = (x: number, y: number) => ({ clientX: x * SCALE, clientY: y * SCALE });
 
 async function logIn(email: string, password: string) {
-  await user.type(screen.getByLabelText("email"), email);
-  await user.type(screen.getByLabelText("password"), password);
-  await user.click(screen.getByRole("button", { name: "Log in" }));
+  await user.type(screen.getByLabelText("Email"), email);
+  await user.type(screen.getByLabelText("Password"), password);
+  await user.click(screen.getByRole("button", { name: "Log In" }));
 }
 
 describeFeature(feature, ({ AfterEachScenario, Background, Scenario }) => {

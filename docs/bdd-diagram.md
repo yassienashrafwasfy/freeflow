@@ -257,7 +257,7 @@ flowchart LR
     F8 --> s8_2["A wrong password shows an error"]
     s8_2 --> s8_2g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
     s8_2g --> s8_2w["When: I log in as ann@x.co with password wrongwrong"]
-    s8_2w --> s8_2t["Then: I see the error 401"]
+    s8_2w --> s8_2t["Then: I see the error Email or password is incorrect"]
     F8 --> s8_3["Creating a project"]
     s8_3 --> s8_3g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
     s8_3g --> s8_3w["When: I create the project Birds"]

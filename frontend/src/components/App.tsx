@@ -1,61 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type ProjectT } from "../lib/api";
 import { errorMessage } from "../lib/errors";
+import { Auth } from "./Auth";
 import { Labeler } from "./Labeler";
-
-function Auth({ onDone }: { onDone: () => void }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const submit = async (register: boolean) => {
-    try {
-      if (register) await api.register(email, password);
-      await api.login(email, password);
-      onDone();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
-  return (
-    <div className="page">
-      <h1>freeflow</h1>
-      <input
-        aria-label="email"
-        value={email}
-        onChange={(e) => {
-          setEmail(e.target.value);
-        }}
-      />
-      <input
-        aria-label="password"
-        type="password"
-        value={password}
-        onChange={(e) => {
-          setPassword(e.target.value);
-        }}
-      />
-      <div className="row">
-        <button
-          type="button"
-          onClick={() => {
-            void submit(false);
-          }}
-        >
-          Log in
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            void submit(true);
-          }}
-        >
-          Register
-        </button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </div>
-  );
-}
 
 function Projects({ onOpen }: { onOpen: (p: ProjectT) => void }) {
   const [projects, setProjects] = useState<ProjectT[] | null>(null);
