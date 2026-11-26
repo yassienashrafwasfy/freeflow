@@ -6,13 +6,14 @@ idempotent and never print secrets. They are shellcheck-clean:
 
 | Script | What it does |
 |---|---|
-| `setup.sh` | First-time setup: `uv sync`, `npm ci`, `pre-commit install`, create `.env` from `.env.example` with random JWT secret and passwords (existing `.env` is kept). |
+| `setup.sh` | First-time setup: `uv sync`, `npm ci`, `pre-commit install`, create `.env` from `.env.example` with random JWT secret and passwords (existing `.env` is kept). With docker available it also starts the dev database and runs `alembic upgrade head` (`python -m freeflow.migrate`). |
 | `dev-up.sh` / `dev-down.sh` | Start/stop the dev Postgres (`docker-compose.dev.yml`, compose project `freeflow-dev`, `127.0.0.1:5433`); `dev-up.sh` waits until it accepts connections. |
 | `test.sh` | Backend `pytest -n 4` (starts the dev DB) and frontend vitest. Flags: `--backend`, `--frontend`, `-- <runner args>`. |
 | `check-all.sh` | Every gate: black, ruff, mypy, pytest, `npm run check`, OpenAPI contract, docs freshness. Flags: `--fast` (static checks only), `--backend`, `--frontend`. Prints a PASS/FAIL summary. |
 | `mutation.sh` | mutmut (single process) and Stryker under memory/CPU caps, without `ulimit -v` (breaks Node). Flags: `--backend`, `--frontend`. Slow. |
 | `gen-docs.sh` | Regenerate `docs/` (`tools/docgen`); `--check` fails when the docs are stale or traceability is broken. |
 | `gen-openapi.sh` | Rewrite `backend/openapi.json` from the live app. |
+| `backfill-hashes.sh` | Fill `images.content_hash` (SHA-256) for images uploaded before the column existed, inside the running app container (`--local` to run from this checkout). Batched (`--batch N`), only touches rows still NULL so it is safe to re-run or resume, skips and lists missing/unreadable files, prints progress. |
 | `export-requirements.sh` | Rewrite `backend/requirements*.txt` from `uv.lock`. |
 | `stack-up.sh` / `stack-down.sh` | Build and start / stop the production-like compose stack (project `freeflow`, app on `127.0.0.1:8000`). `stack-down.sh --volumes` also drops data. |
 | `stack-smoke.sh` | Starts an isolated stack (project `freeflow-smoke`, fresh volumes), runs a curl flow (healthz, register, login, project, class, PNG upload, annotate, export x3) and tears it down. `--keep` leaves it running. |

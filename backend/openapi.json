@@ -77,6 +77,21 @@
         "title": "AnnotationOut",
         "type": "object"
       },
+      "Body_import_project": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "Dataset zip (images + annotations)",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_project",
+        "type": "object"
+      },
       "Body_upload_images": {
         "properties": {
           "files": {
@@ -246,6 +261,85 @@
           "height"
         ],
         "title": "ImageOut",
+        "type": "object"
+      },
+      "ImportErrorOut": {
+        "description": "422 body when a dataset is rejected: every problem, nothing was imported.",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ImportProblemOut"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ImportErrorOut",
+        "type": "object"
+      },
+      "ImportOut": {
+        "properties": {
+          "annotations_imported": {
+            "title": "Annotations Imported",
+            "type": "integer"
+          },
+          "boxes_clamped": {
+            "title": "Boxes Clamped",
+            "type": "integer"
+          },
+          "classes_created": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes Created",
+            "type": "array"
+          },
+          "duplicates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Duplicates",
+            "type": "array"
+          },
+          "images_imported": {
+            "title": "Images Imported",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "images_imported",
+          "annotations_imported",
+          "boxes_clamped",
+          "duplicates",
+          "classes_created"
+        ],
+        "title": "ImportOut",
+        "type": "object"
+      },
+      "ImportProblemOut": {
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "location",
+          "message"
+        ],
+        "title": "ImportProblemOut",
         "type": "object"
       },
       "ProjectIn": {
@@ -474,7 +568,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -571,7 +665,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "409": {
             "content": {
@@ -725,7 +819,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -917,7 +1011,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -1067,7 +1161,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -1406,7 +1500,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -1447,6 +1541,127 @@
         "summary": "Upload images (multipart)",
         "tags": [
           "images"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/import": {
+      "post": {
+        "operationId": "import_project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "enum": [
+                "coco",
+                "yolo",
+                "voc"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_project"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Upload exceeds a configured size or entry limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ImportErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorOut"
+                    }
+                  ],
+                  "title": "Response 422 Import Project"
+                }
+              }
+            },
+            "description": "Invalid query/body, or the dataset has problems: the body lists every one (file, location, message) and nothing was imported"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Import a COCO, YOLO or VOC zip",
+        "tags": [
+          "import"
         ]
       }
     },

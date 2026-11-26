@@ -4,6 +4,8 @@
 # Steps: uv sync (backend), npm ci (frontend), pre-commit install, create .env from .env.example
 # when it does not exist (random JWT secret and database/MinIO passwords; values are never printed).
 # An existing .env is left untouched, so the script can be re-run safely.
+# Last step: when docker is available it starts the dev database and runs `alembic upgrade head`
+# on it (python -m freeflow.migrate); without docker that step is skipped, never an error.
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -37,5 +39,15 @@ else
       -e "s|^FREEFLOW_JWT_SECRET=.*|FREEFLOW_JWT_SECRET=$jwt|" \
       "$ROOT/.env.example" >"$ROOT/.env"
   info "created .env (mode 600) with generated secrets"
+fi
+step "database schema (alembic upgrade head on the dev database)"
+if command -v docker >/dev/null 2>&1; then
+  if "$ROOT/scripts/dev-up.sh" >/dev/null && (cd "$ROOT/backend" && uv run python -m freeflow.migrate); then
+    info "schema is at head"
+  else
+    info "warning: could not migrate the dev database; run scripts/dev-up.sh and 'uv run python -m freeflow.migrate' in backend/"
+  fi
+else
+  info "docker not found, skipped (run scripts/dev-up.sh, then 'uv run python -m freeflow.migrate' in backend/)"
 fi
 step "done: next run scripts/dev-up.sh and scripts/check-all.sh"

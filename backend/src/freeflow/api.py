@@ -6,6 +6,7 @@ import uuid
 import zipfile
 from collections import defaultdict
 from collections.abc import Sequence
+from hashlib import sha256
 from typing import Annotated, Any, Literal
 
 from fastapi import (
@@ -21,20 +22,31 @@ from fastapi import (
 )
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import String, any_, bindparam, delete, func, insert, select, update
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from freeflow import schemas
 from freeflow.db import AnnotationRow, ImageRow, LabelClass, Project, User
+from freeflow.domain.archive import Archive, ArchiveError, ArchiveTooLargeError, Limits
+from freeflow.domain.dataset import (
+    ImportPlan,
+    ImportRejected,
+    PlannedImage,
+    plan_import,
+)
 from freeflow.domain.export import (
     AnnotatedImage,
     Annotation,
+    stem,
     to_coco,
     to_voc_xml,
     to_yolo_txt,
+    unique_names,
 )
 from freeflow.domain.geometry import Box
+from freeflow.domain.importers import Problems
 from freeflow.security import hash_password, make_token, read_token, verify_password
 from freeflow.storage import Storage
 
@@ -44,13 +56,15 @@ router = APIRouter()
 _Id = Annotated[int, Path(ge=1, le=schemas.INT32_MAX)]
 
 
-def stem(name: str) -> str:
-    return name.rsplit(".", 1)[0]
-
-
-def _probe_image(data: bytes) -> tuple[int, int, str]:
+def _probe_image(data: bytes) -> tuple[int, int, str, str]:
+    """Width, height, lowercase format and hex SHA-256 (runs in a worker thread)."""
     with Image.open(io.BytesIO(data)) as im:
-        return im.size[0], im.size[1], (im.format or "").lower()
+        return (
+            im.size[0],
+            im.size[1],
+            (im.format or "").lower(),
+            sha256(data).hexdigest(),
+        )
 
 
 _PALETTE = [
@@ -90,10 +104,11 @@ def _responses(*codes: int) -> dict[int | str, dict[str, Any]]:
 
 
 _ERRORS = {
-    400: "Undecodable request body, or uploaded file is not a valid image",
+    400: "Undecodable request body, or the upload is not a valid image or zip",
     401: "Missing, invalid or expired bearer token (or bad credentials)",
     404: "Resource does not exist or belongs to another user",
     409: "Conflicts with an existing resource",
+    413: "Upload exceeds a configured size or entry limit",
 }
 _AUTHED = _responses(401)
 _BINARY = {"schema": {"type": "string", "format": "binary"}}
@@ -344,7 +359,7 @@ async def upload_images(
     for f in files:
         data = await f.read()
         try:
-            width, height, fmt = await asyncio.to_thread(_probe_image, data)
+            width, height, fmt, digest = await asyncio.to_thread(_probe_image, data)
         except UnidentifiedImageError:
             raise HTTPException(400, f"{f.filename} is not a valid image") from None
         row = ImageRow(
@@ -354,6 +369,7 @@ async def upload_images(
             content_type=f"image/{fmt}",
             width=width,
             height=height,
+            content_hash=digest,
         )
         rows.append((row, data))
     session.add_all(r for r, _ in rows)
@@ -621,17 +637,194 @@ async def export_project(
     )
     for image_id, class_id, x, y, w, h in ann_rows:
         by_image[image_id].append(Annotation(names[class_id], Box(x, y, w, h)))
+    # Two images may share a filename (or stem); the archive must not overwrite one.
+    file_names = unique_names([r.filename for r in rows])
     images = [
-        AnnotatedImage(r.filename, r.width, r.height, by_image[r.id]) for r in rows
+        AnnotatedImage(name, r.width, r.height, by_image[r.id])
+        for name, r in zip(file_names, rows, strict=True)
     ]
     blobs = await asyncio.gather(
         *(asyncio.to_thread(storage.get, r.storage_key) for r in rows)
     )
     payload = await asyncio.to_thread(
-        _build_zip, format, [r.filename for r in rows], blobs, images, class_names
+        _build_zip, format, file_names, blobs, images, class_names
     )
     return Response(
         payload,
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="export-{format}.zip"'},
     )
+
+
+# --- import ---------------------------------------------------------------------------
+
+
+def _problem_items(problems: Problems) -> list[dict[str, str]]:
+    items = [
+        {"file": p.file, "location": p.location, "message": p.message}
+        for p in problems.items
+    ]
+    hidden = problems.total - len(problems.items)
+    if hidden:
+        items.append(
+            {"file": "", "location": "", "message": f"... and {hidden} more problems"}
+        )
+    return items
+
+
+def _store_archive_images(
+    archive: Archive, storage: Storage, items: Sequence[tuple[str, str, str]]
+) -> None:
+    """Copy images from the zip to object storage, one at a time (worker thread)."""
+    for path, key, content_type in items:
+        storage.put(key, archive.read(path), content_type)
+
+
+async def _persist_import(
+    session: AsyncSession,
+    storage: Storage,
+    archive: Archive,
+    project_id: int,
+    plan: ImportPlan,
+) -> schemas.ImportOut:
+    classes = await _project_classes(session, project_id)
+    class_ids = {c.name: c.id for c in classes}
+    new_names = [n for n in plan.classes if n not in class_ids]
+    # One array parameter (not IN (...)) keeps big datasets under asyncpg's bind limit.
+    hashes = sorted({i.sha256 for i in plan.images})
+    known = set(
+        await session.scalars(
+            select(ImageRow.content_hash).where(
+                ImageRow.project_id == project_id,
+                ImageRow.content_hash
+                == any_(bindparam("hashes", hashes, type_=ARRAY(String))),
+            )
+        )
+    )
+    fresh: list[PlannedImage] = []
+    duplicates: list[str] = []
+    for image in plan.images:
+        if image.sha256 in known:
+            duplicates.append(image.path)
+        else:
+            known.add(image.sha256)
+            fresh.append(image)
+    try:
+        if new_names:
+            first = max((c.position for c in classes), default=-1) + 1
+            created = await session.execute(
+                insert(LabelClass).returning(
+                    LabelClass.id, LabelClass.name, sort_by_parameter_order=True
+                ),
+                [
+                    {
+                        "project_id": project_id,
+                        "name": name,
+                        "color": _PALETTE[(first + i) % len(_PALETTE)],
+                        "position": first + i,
+                    }
+                    for i, name in enumerate(new_names)
+                ],
+            )
+            class_ids.update({name: id_ for id_, name in created.all()})
+        rows = [
+            ImageRow(
+                project_id=project_id,
+                filename=i.filename,
+                storage_key=f"projects/{project_id}/images/{uuid.uuid4().hex}",
+                content_type=i.content_type,
+                width=i.width,
+                height=i.height,
+                content_hash=i.sha256,
+            )
+            for i in fresh
+        ]
+        session.add_all(rows)
+        await session.flush()  # batched INSERT ... RETURNING
+        boxes = [
+            {
+                "image_id": row.id,
+                "class_id": class_ids[a.class_name],
+                "x": a.box.x,
+                "y": a.box.y,
+                "w": a.box.w,
+                "h": a.box.h,
+            }
+            for row, image in zip(rows, fresh, strict=True)
+            for a in image.boxes
+        ]
+        if boxes:
+            await session.execute(insert(AnnotationRow), boxes)
+    except IntegrityError:
+        raise HTTPException(
+            409, "classes changed concurrently; retry the import"
+        ) from None
+    await asyncio.to_thread(
+        _store_archive_images,
+        archive,
+        storage,
+        [
+            (i.path, r.storage_key, r.content_type)
+            for r, i in zip(rows, fresh, strict=True)
+        ],
+    )
+    await session.commit()
+    return schemas.ImportOut(
+        images_imported=len(rows),
+        annotations_imported=len(boxes),
+        boxes_clamped=sum(i.clamped for i in fresh),
+        duplicates=duplicates,
+        classes_created=new_names,
+    )
+
+
+@router.post(
+    "/projects/{project_id}/import",
+    status_code=201,
+    response_model=schemas.ImportOut,
+    tags=["import"],
+    summary="Import a COCO, YOLO or VOC zip",
+    operation_id="import_project",
+    responses={
+        **_responses(400, 401, 404, 413),
+        422: {
+            "model": schemas.ImportErrorOut | schemas.ValidationErrorOut,
+            "description": (
+                "Invalid query/body, or the dataset has problems: the body lists"
+                " every one (file, location, message) and nothing was imported"
+            ),
+        },
+    },
+)
+async def import_project(
+    project_id: _Id,
+    format: Literal["coco", "yolo", "voc"],
+    file: Annotated[UploadFile, File(description="Dataset zip (images + annotations)")],
+    user: _CurrentUser,
+    session: _Session,
+    storage: _Store,
+    request: Request,
+) -> schemas.ImportOut:
+    await _owned_project(session, user, project_id)
+    settings = request.app.state.settings
+    if file.size is not None and file.size > settings.import_max_zip_bytes:
+        raise HTTPException(
+            413, f"zip is larger than {settings.import_max_zip_bytes} bytes"
+        )
+    limits = Limits(settings.import_max_entries, settings.import_max_unpacked_bytes)
+    archive: Archive | None = None
+    try:
+        archive = await asyncio.to_thread(Archive, file.file, limits)
+        plan = await asyncio.to_thread(
+            plan_import, archive, format, schemas.MAX_BOXES_PER_IMAGE
+        )
+        return await _persist_import(session, storage, archive, project_id, plan)
+    except ArchiveError as e:
+        raise HTTPException(400, str(e)) from None
+    except ArchiveTooLargeError as e:
+        raise HTTPException(413, str(e)) from None
+    except ImportRejected as e:
+        raise HTTPException(422, _problem_items(e.problems)) from None
+    finally:
+        if archive is not None:
+            archive.close()

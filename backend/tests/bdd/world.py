@@ -32,6 +32,7 @@ class World:
         self.class_ids: dict[str, int] = {}
         self.image_ids: dict[str, int] = {}
         self.last_image = 0
+        self.exports: tuple[bytes, bytes] = (b"", b"")
         self.runner.run(self._start(db_url))
 
     async def _start(self, db_url: str) -> None:

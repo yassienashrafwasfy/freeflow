@@ -127,9 +127,9 @@ async def other_auth(make_user: MakeUser) -> dict[str, str]:
     return await make_user("o@t.co")
 
 
-def png_bytes(width: int = 200, height: int = 100) -> bytes:
+def png_bytes(width: int = 200, height: int = 100, color: str = "white") -> bytes:
     buf = io.BytesIO()
-    Image.new("RGB", (width, height), "white").save(buf, format="PNG")
+    Image.new("RGB", (width, height), color).save(buf, format="PNG")
     return buf.getvalue()
 
 

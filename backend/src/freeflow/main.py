@@ -69,7 +69,8 @@ def create_app(
             max_overflow=settings.db_max_overflow,
             pool_recycle=settings.db_pool_recycle,
         )
-        await app.state.db.create_all()
+        if settings.create_schema:
+            await app.state.db.create_all()
         app.state.settings = settings
         app.state.storage = storage or S3Storage(
             settings.s3_endpoint,

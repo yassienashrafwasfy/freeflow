@@ -90,6 +90,26 @@ class ImageOut(BaseModel):
     annotation_count: int = 0
 
 
+class ImportProblemOut(BaseModel):
+    file: str
+    location: str
+    message: str
+
+
+class ImportErrorOut(BaseModel):
+    """422 body when a dataset is rejected: every problem, nothing was imported."""
+
+    detail: list[ImportProblemOut]
+
+
+class ImportOut(BaseModel):
+    images_imported: int
+    annotations_imported: int
+    boxes_clamped: int
+    duplicates: list[str]
+    classes_created: list[str]
+
+
 class AnnotationIn(BaseModel):
     model_config = _STRICT_IN
     class_id: int = Field(ge=0, le=INT32_MAX)

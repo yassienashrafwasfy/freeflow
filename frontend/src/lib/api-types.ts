@@ -178,6 +178,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a COCO, YOLO or VOC zip */
+        post: operations["import_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -226,6 +243,14 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /** Body_import_project */
+        Body_import_project: {
+            /**
+             * File
+             * @description Dataset zip (images + annotations)
+             */
+            file: string;
         };
         /** Body_upload_images */
         Body_upload_images: {
@@ -296,6 +321,36 @@ export interface components {
             id: number;
             /** Width */
             width: number;
+        };
+        /**
+         * ImportErrorOut
+         * @description 422 body when a dataset is rejected: every problem, nothing was imported.
+         */
+        ImportErrorOut: {
+            /** Detail */
+            detail: components["schemas"]["ImportProblemOut"][];
+        };
+        /** ImportOut */
+        ImportOut: {
+            /** Annotations Imported */
+            annotations_imported: number;
+            /** Boxes Clamped */
+            boxes_clamped: number;
+            /** Classes Created */
+            classes_created: string[];
+            /** Duplicates */
+            duplicates: string[];
+            /** Images Imported */
+            images_imported: number;
+        };
+        /** ImportProblemOut */
+        ImportProblemOut: {
+            /** File */
+            file: string;
+            /** Location */
+            location: string;
+            /** Message */
+            message: string;
         };
         /** ProjectIn */
         ProjectIn: {
@@ -396,7 +451,7 @@ export interface operations {
                     "application/json": components["schemas"]["TokenOut"];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -476,7 +531,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserOut"];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -578,7 +633,7 @@ export interface operations {
                     "application/json": components["schemas"]["AnnotationOut"][];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -716,7 +771,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectOut"];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -818,7 +873,7 @@ export interface operations {
                     "application/json": components["schemas"]["ClassOut"];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1039,7 +1094,7 @@ export interface operations {
                     "application/json": components["schemas"]["ImageOut"][];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1073,6 +1128,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_project: {
+        parameters: {
+            query: {
+                format: "coco" | "yolo" | "voc";
+            };
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_project"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOut"];
+                };
+            };
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Upload exceeds a configured size or entry limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Invalid query/body, or the dataset has problems: the body lists every one (file, location, message) and nothing was imported */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportErrorOut"] | components["schemas"]["ValidationErrorOut"];
                 };
             };
         };

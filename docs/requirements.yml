@@ -134,6 +134,126 @@ requirements:
     tests:
       - backend/tests/api/test_export_api.py::test_export_unknown_format
     code: [backend/src/freeflow/api.py]
+  - id: REQ-EXP-005
+    title: Exports never overwrite same-named images
+    story: As a data scientist, two images that share a filename (or stem) both appear in an export, the later ones suffixed -2, -3.
+    operations: []
+    tests:
+      - backend/tests/api/test_export_api.py::test_export_keeps_images_that_share_a_filename
+      - backend/tests/unit/test_exporters.py::test_unique_names_*
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/domain/export.py]
+  - id: REQ-IMP-001
+    title: COCO import
+    story: As a data scientist I can upload a COCO zip (one or more .json files anywhere, images beside or under split folders) and get its images, classes and boxes.
+    operations: [import_project]
+    tests:
+      - backend/tests/api/test_import_layouts.py::test_layout_imports_the_same_dataset
+      - backend/tests/api/test_import_layouts.py::test_parser_sees_classes_images_and_splits
+      - backend/tests/unit/test_importers.py::test_coco_*
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/domain/importers.py, backend/src/freeflow/domain/dataset.py]
+  - id: REQ-IMP-002
+    title: YOLO import
+    story: As a data scientist I can upload a YOLO zip (classes.txt or data.yaml, images/labels with optional train/val/test folders either side) and get its images, classes and boxes.
+    operations: []
+    tests:
+      - backend/tests/api/test_import_layouts.py::test_layout_imports_the_same_dataset
+      - backend/tests/api/test_import_layouts.py::test_parser_sees_classes_images_and_splits
+      - backend/tests/unit/test_importers.py::test_yolo_*
+    code: [backend/src/freeflow/domain/importers.py, backend/src/freeflow/domain/dataset.py]
+  - id: REQ-IMP-003
+    title: Pascal VOC import
+    story: As a data scientist I can upload a VOC zip (JPEGImages + Annotations, or the exporter layout) and get its images, classes and boxes.
+    operations: []
+    tests:
+      - backend/tests/api/test_import_layouts.py::test_layout_imports_the_same_dataset
+      - backend/tests/api/test_import_layouts.py::test_parser_sees_classes_images_and_splits
+      - backend/tests/unit/test_importers.py::test_voc_*
+    code: [backend/src/freeflow/domain/importers.py, backend/src/freeflow/domain/dataset.py]
+  - id: REQ-IMP-004
+    title: Export-import round trip
+    story: As a data scientist, exporting a project, importing it into a fresh project and exporting again yields identical files.
+    operations: []
+    tests:
+      - backend/tests/api/test_import_roundtrip.py
+      - backend/tests/api/test_import_api.py::test_images_sharing_a_filename_both_survive_export_then_import
+    code: [backend/src/freeflow/domain]
+  - id: REQ-IMP-005
+    title: Classes are reused or created
+    story: As a data scientist, importing reuses classes that already exist by name and appends the missing ones (declared-but-unused ones included) in dataset order.
+    operations: []
+    tests:
+      - backend/tests/api/test_import_api.py::test_existing_classes_are_reused_and_new_ones_appended
+      - backend/tests/api/test_import_api.py::test_declared_but_unused_classes_are_still_created
+      - backend/tests/api/test_import_api.py::test_class_created_concurrently_is_409_and_nothing_is_kept
+    code: [backend/src/freeflow/api.py]
+  - id: REQ-IMP-006
+    title: Duplicate images are skipped
+    story: As a data scientist, an image whose SHA-256 is already in the project (or earlier in the same zip) is skipped and reported, so re-importing is safe.
+    operations: []
+    tests:
+      - backend/tests/api/test_import_api.py::test_reimporting_skips_every_image_as_a_duplicate
+      - backend/tests/api/test_import_api.py::test_same_bytes_under_two_names_in_one_zip_import_once
+      - backend/tests/api/test_import_api.py::test_uploaded_images_count_for_duplicates_but_null_hashes_do_not
+      - backend/tests/api/test_import_api.py::test_hash_is_the_sha256_of_the_bytes
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/db.py]
+  - id: REQ-IMP-007
+    title: Invalid datasets are rejected whole
+    story: As a data scientist, a dataset with any invalid box, class, label or image is refused with a 422 listing every problem (file, line or item) and nothing is written.
+    operations: []
+    tests:
+      - backend/tests/api/test_import_api.py::test_every_problem_is_listed_with_file_and_line
+      - backend/tests/api/test_import_api.py::test_problem_list_is_capped_but_counts_the_rest
+      - backend/tests/api/test_import_api.py::test_corrupt_image_and_missing_images_fail_the_import
+      - backend/tests/api/test_import_api.py::test_declared_size_mismatch_fails_the_import
+      - backend/tests/api/test_import_api.py::test_too_many_boxes_on_one_image
+      - backend/tests/api/test_import_api.py::test_overlong_file_name_is_a_problem
+      - backend/tests/unit/test_importers.py::test_*_problem*
+    code: [backend/src/freeflow/domain/importers.py, backend/src/freeflow/domain/dataset.py]
+  - id: REQ-IMP-008
+    title: Partly-outside boxes are clamped
+    story: As a data scientist, boxes that stick out of the image are clamped to it and counted in the report; boxes fully outside fail the import.
+    operations: []
+    tests:
+      - backend/tests/api/test_import_api.py::test_partly_outside_boxes_are_clamped_and_counted
+      - backend/tests/unit/test_dataset.py
+    code: [backend/src/freeflow/domain/dataset.py]
+  - id: REQ-IMP-009
+    title: Hostile archives are contained
+    story: As an operator, bad zips, path traversal, encrypted or lying entries, zip bombs and oversized uploads give 400/413, never a crash or unbounded memory.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_import_api.py::test_unusable_archives_are_400
+      - backend/tests/api/test_import_api.py::test_too_many_entries_is_413
+      - backend/tests/api/test_import_api.py::test_zip_bomb_is_413
+      - backend/tests/api/test_import_api.py::test_oversized_upload_is_413
+      - backend/tests/api/test_import_api.py::test_oversized_text_file_is_413
+      - backend/tests/unit/test_archive.py
+    code: [backend/src/freeflow/domain/archive.py, backend/src/freeflow/config.py]
+  - id: REQ-IMP-010
+    title: Import stays cheap in queries
+    story: As an operator, an import issues a constant number of SQL statements however many images it holds.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_import_api.py::test_import_uses_a_constant_number_of_queries
+    code: [backend/src/freeflow/api.py]
+  - id: REQ-OPS-004
+    title: Alembic schema migrations
+    story: As an operator the container migrates the schema (baseline + content_hash) before the app starts, and databases created by the old create_all are adopted without data loss.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_migrations.py
+    code: [backend/src/freeflow/migrate.py, backend/src/freeflow/migrations, Dockerfile]
+  - id: REQ-OPS-005
+    title: Hash backfill for pre-existing images
+    story: As an operator I can run scripts/backfill-hashes.sh to fill content_hash for images uploaded before the column existed; it resumes, skips unreadable files and reports progress.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_backfill.py
+    code: [backend/src/freeflow/backfill.py, scripts/backfill-hashes.sh]
   - id: REQ-UI-001
     title: Browser login and project list
     story: As a user I can log in from the browser and see my projects; failures show an error.

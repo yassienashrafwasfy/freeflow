@@ -44,7 +44,11 @@ class LabelClass(Base):
 class ImageRow(Base):
     __tablename__ = "images"
     # Ordered scan of a project's images (list/export ORDER BY id) without a sort.
-    __table_args__ = (Index("ix_images_project_id_id", "project_id", "id"),)
+    __table_args__ = (
+        Index("ix_images_project_id_id", "project_id", "id"),
+        # Duplicate detection on import: "which of these hashes does the project have?"
+        Index("ix_images_project_id_content_hash", "project_id", "content_hash"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE")
@@ -54,6 +58,9 @@ class ImageRow(Base):
     content_type: Mapped[str] = mapped_column(String(100))
     width: Mapped[int] = mapped_column(Integer)
     height: Mapped[int] = mapped_column(Integer)
+    # Hex SHA-256 of the stored bytes. NULL for rows that predate the column until
+    # ``scripts/backfill-hashes.sh`` has run; duplicate checks skip NULLs.
+    content_hash: Mapped[str | None] = mapped_column(String(64), default=None)
     annotations: Mapped[list[AnnotationRow]] = relationship(
         back_populates="image",
         cascade="all, delete-orphan",

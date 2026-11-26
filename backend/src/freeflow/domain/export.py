@@ -24,6 +24,37 @@ class AnnotatedImage:
     annotations: Sequence[Annotation]
 
 
+def stem(name: str) -> str:
+    return name.rsplit(".", 1)[0]
+
+
+def unique_names(names: Sequence[str]) -> list[str]:
+    """Make every file stem unique so label/annotation files cannot collide.
+
+    The first image keeps its name; later ones that share a stem with an
+    earlier one become ``a-2.jpg``, ``a-3.jpg`` ... in input order (callers pass
+    images ordered by id, which makes the result deterministic). Names that are
+    already unique are never touched, even if they look like a generated suffix.
+    """
+    taken = {stem(n) for n in names}  # every original stem stays reserved
+    claimed: set[str] = set()
+    out: list[str] = []
+    for name in names:
+        if stem(name) not in claimed:
+            claimed.add(stem(name))
+            out.append(name)
+            continue
+        base, dot, ext = name.rpartition(".")
+        if not dot:
+            base, ext = name, ""
+        n = 2
+        while f"{base}-{n}" in taken | claimed:
+            n += 1
+        claimed.add(f"{base}-{n}")
+        out.append(f"{base}-{n}{dot}{ext}")
+    return out
+
+
 def _num(value: float) -> int | float:
     return int(value) if float(value).is_integer() else value
 

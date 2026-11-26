@@ -19,9 +19,9 @@ from fastapi import FastAPI
 from moto import mock_aws
 from sqlalchemy import delete
 
-from freeflow.api import stem
 from freeflow.config import Settings
 from freeflow.db import User
+from freeflow.domain.export import stem
 from freeflow.main import create_app
 from freeflow.security import make_token, read_token
 from freeflow.storage import MemoryStorage, S3Storage

@@ -27,4 +27,5 @@ Feature: Per-user privacy
       | read the annotations         |
       | overwrite the annotations    |
       | export the project           |
+      | import a dataset             |
       | add a class                  |

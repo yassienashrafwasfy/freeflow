@@ -15,3 +15,10 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
     db_max_overflow: int = 10
     db_pool_recycle: int = 1800
+    # Create missing tables on startup. The container sets this to false and
+    # relies on ``python -m freeflow.migrate`` (Alembic) instead.
+    create_schema: bool = True
+    # Dataset import limits.
+    import_max_zip_bytes: int = 1024 * 1024**2
+    import_max_unpacked_bytes: int = 4096 * 1024**2
+    import_max_entries: int = 100_000

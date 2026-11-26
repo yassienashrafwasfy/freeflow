@@ -19,6 +19,7 @@ EXPECTED_INDEXES = {
         ["project_id", "position"],
     ),
     "ix_images_project_id_id": ("images", ["project_id", "id"]),
+    "ix_images_project_id_content_hash": ("images", ["project_id", "content_hash"]),
     "ix_annotations_image_id_id": ("annotations", ["image_id", "id"]),
     "ix_annotations_class_id": ("annotations", ["class_id"]),
 }

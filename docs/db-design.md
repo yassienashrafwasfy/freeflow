@@ -32,6 +32,7 @@ erDiagram
         string content_type
         int width
         int height
+        string content_hash
     }
     label_classes {
         int id PK
@@ -77,17 +78,18 @@ A dataset owned by exactly one user. Every other row hangs off a project.
 
 ### `images`
 
-Metadata of an uploaded image (the bytes are in S3/MinIO under `storage_key`), with the pixel size used to clamp boxes.
+Metadata of an uploaded image (the bytes are in S3/MinIO under `storage_key`), with the pixel size used to clamp boxes and the SHA-256 `content_hash` used to skip duplicates on import (NULL until `scripts/backfill-hashes.sh` has run for rows that predate it).
 
 | Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
 |---|---|---|---|---|---|
 | `id` | `INTEGER` | no | PK | - | - |
-| `project_id` | `INTEGER` | no | - | projects.id ON DELETE CASCADE | ix_images_project_id_id |
+| `project_id` | `INTEGER` | no | - | projects.id ON DELETE CASCADE | ix_images_project_id_content_hash, ix_images_project_id_id |
 | `filename` | `VARCHAR(255)` | no | - | - | - |
 | `storage_key` | `VARCHAR(255)` | no | - | - | - |
 | `content_type` | `VARCHAR(100)` | no | - | - | - |
 | `width` | `INTEGER` | no | - | - | - |
 | `height` | `INTEGER` | no | - | - | - |
+| `content_hash` | `VARCHAR(64)` | yes | - | - | - |
 
 ### `label_classes`
 
@@ -124,6 +126,7 @@ Primary-key and UNIQUE constraints also create indexes implicitly; the table lis
 | Index | Table | Columns | Unique | Purpose |
 |---|---|---|---|---|
 | `ix_projects_owner_id` | `projects` | `owner_id` | no | Lists a user's projects and serves the user -> projects cascade delete (was a sequential scan). |
+| `ix_images_project_id_content_hash` | `images` | `project_id`, `content_hash` | no | Import duplicate check - which of this dataset's hashes does the project already hold (one `= ANY(array)` lookup per import). |
 | `ix_images_project_id_id` | `images` | `project_id`, `id` | no | Ordered scan of a project's images (list and export `ORDER BY id`) without a sort step; also the project -> images cascade. |
 | `ix_label_classes_project_id_position` | `label_classes` | `project_id`, `position` | no | Serves `ORDER BY position` for a project and the renumbering UPDATE after a class delete. |
 | `ix_annotations_class_id` | `annotations` | `class_id` | no | Target of the label class -> annotations cascade; without it deleting a class scanned every annotation. |
