@@ -129,7 +129,7 @@ async def _version_content(app: FastAPI, vid: int) -> dict[str, dict[str, Any]]:
     for iid, name, x, y, w, h in boxes:
         by_image.setdefault(iid, []).append((name, x, y, w, h))
     return {
-        fname: {
+        f"{iid}:{fname}": {
             "split": split,
             "size": (w, h),
             "boxes": sorted(by_image.get(iid, [])),
@@ -235,7 +235,16 @@ async def test_images_sharing_a_file_name_do_not_overwrite_each_other(
     )
     assert r.status_code == 201 and r.json()["images_imported"] == 3
     got = await _live_boxes(client, auth, target)
-    assert sorted(b["boxes"][0][1] for b in got.values()) == [4, 5, 6] or fmt != "coco"
+    # Every label must land on its own image: pair by pixels, not by name, and check
+    # the box x (4, 5 or 6) the version stored for that image, in every format.
+    want = await _version_content(app, v["id"])
+    by_bytes = {w["bytes"]: w for w in want.values()}
+    assert len(by_bytes) == 3
+    for theirs in got.values():
+        ours = by_bytes[theirs["bytes"]]
+        assert len(theirs["boxes"]) == 1
+        assert _close(fmt, theirs["boxes"][0], ours["boxes"][0])
+    assert sorted(round(b["boxes"][0][1]) for b in got.values()) == [4, 5, 6]
 
 
 async def test_the_quick_project_export_is_still_available(
