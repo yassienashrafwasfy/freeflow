@@ -142,6 +142,15 @@ requirements:
       - backend/tests/api/test_export_api.py::test_export_keeps_images_that_share_a_filename
       - backend/tests/unit/test_exporters.py::test_unique_names_*
     code: [backend/src/freeflow/api.py, backend/src/freeflow/domain/export.py]
+  - id: REQ-EXP-006
+    title: Reproducible version export
+    story: As a data scientist I can export a ready version as COCO, YOLO or VOC with train, valid and test folders, streamed as a zip and byte-identical every time, and importing it again gives back the same images, splits and boxes. Duplicate file names get -2, -3 across the whole version. The version is 409 until ready. The project export stays as a quick export of the live project, which keeps changing and is therefore not reproducible.
+    operations: [export_version]
+    tests:
+      - backend/tests/api/test_version_export.py
+      - backend/tests/unit/test_version_export.py
+      - backend/tests/api/test_versions_api.py::test_images_and_export_are_409_until_ready
+    code: [backend/src/freeflow/versions_api.py, backend/src/freeflow/domain/export.py]
   - id: REQ-IMP-001
     title: COCO import
     story: As a data scientist I can upload a COCO zip (one or more .json files anywhere, images beside or under split folders) and get its images, classes and boxes.

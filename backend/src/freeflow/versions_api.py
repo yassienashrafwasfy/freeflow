@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from typing import Annotated, Any
+from collections import defaultdict
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import BigInteger, Integer, String, bindparam, cast, func, select, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,12 +41,22 @@ from freeflow.db import (
     VersionImage,
     VersionSource,
 )
+from freeflow.domain.export import (
+    Annotation,
+    stream_zip,
+    version_entries,
+)
+from freeflow.domain.export import (
+    VersionImage as ExportImage,
+)
+from freeflow.domain.geometry import Box
 from freeflow.domain.splits import SplitItem, assign_splits
 from freeflow.domain.version_config import SEED_MAX, VersionConfig
 
 router = APIRouter()
 
 _ACTIVE = ("pending", "running")
+_ZIP = {"schema": {"type": "string", "format": "binary"}}
 
 
 def _error(code: int, description: str) -> dict[int | str, dict[str, Any]]:
@@ -384,4 +396,94 @@ async def list_version_images(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get(
+    "/versions/{version_id}/export",
+    tags=["export"],
+    summary="Export a ready version as a COCO, YOLO or VOC zip (split folders)",
+    description=(
+        "Reproducible: a version never changes, so the same version always gives the "
+        "same archive. Unlike `GET /projects/{id}/export`, which exports the live, "
+        "still-changing project, this one is safe to cite in an experiment."
+    ),
+    operation_id="export_version",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "Zip archive (streamed) with one folder per non-empty split",
+            "content": {"application/zip": _ZIP},
+            "headers": {
+                "Content-Disposition": {
+                    "description": "attachment; filename=version-<number>-<format>.zip",
+                    "schema": {"type": "string"},
+                }
+            },
+        },
+        **_responses(401, 404),
+        **_error(409, "The version is not ready"),
+    },
+)
+async def export_version(
+    version_id: _Id,
+    format: Literal["coco", "yolo", "voc"],
+    user: _CurrentUser,
+    session: _Session,
+    storage: _Store,
+) -> StreamingResponse:
+    version = await _owned_version(session, user, version_id)
+    if version.status != "ready":
+        raise HTTPException(409, f"the version is {version.status}, not ready")
+    classes = (
+        await session.execute(
+            select(VersionClass.name)
+            .where(VersionClass.version_id == version_id)
+            .order_by(VersionClass.position)
+        )
+    ).scalars()
+    class_names = list(classes)
+    # Metadata only (a few numbers per image and box); image bytes are streamed.
+    by_image: defaultdict[int, list[Annotation]] = defaultdict(list)
+    ann_rows = await session.execute(
+        select(
+            VersionAnnotation.version_image_id,
+            VersionClass.name,
+            VersionAnnotation.x,
+            VersionAnnotation.y,
+            VersionAnnotation.w,
+            VersionAnnotation.h,
+        )
+        .join(VersionClass, VersionClass.id == VersionAnnotation.class_id)
+        .join(VersionImage, VersionImage.id == VersionAnnotation.version_image_id)
+        .where(VersionImage.version_id == version_id)
+        .order_by(VersionAnnotation.version_image_id, VersionAnnotation.id)
+    )
+    for image_id, name, x, y, w, h in ann_rows:
+        by_image[image_id].append(Annotation(name, Box(x, y, w, h)))
+    rows = await session.execute(
+        select(
+            VersionImage.id,
+            VersionImage.split,
+            VersionImage.filename,
+            VersionImage.storage_key,
+            VersionImage.width,
+            VersionImage.height,
+        )
+        .where(VersionImage.version_id == version_id)
+        .order_by(VersionImage.id)
+    )
+    images = [
+        ExportImage(split, name, key, w, h, by_image[id_])
+        for id_, split, name, key, w, h in rows
+    ]
+    chunks = stream_zip(version_entries(format, images, class_names), storage.get)
+    return StreamingResponse(
+        chunks,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="version-{version.number}-{format}.zip"'
+            )
+        },
     )

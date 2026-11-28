@@ -126,6 +126,8 @@ async def test_images_and_export_are_409_until_ready(
     v = await create_version(client, auth, ds["id"])
     r = await client.get(f"/api/versions/{v['id']}/images", headers=auth)
     assert r.status_code == 409 and "pending" in r.json()["detail"]
+    r = await client.get(f"/api/versions/{v['id']}/export?format=yolo", headers=auth)
+    assert r.status_code == 409 and "pending" in r.json()["detail"]
 
 
 async def test_paging_parameters_are_validated(
@@ -533,6 +535,7 @@ async def test_versions_require_a_token(client: httpx.AsyncClient) -> None:
         ("GET", "/api/versions/1"),
         ("DELETE", "/api/versions/1"),
         ("GET", "/api/versions/1/images"),
+        ("GET", "/api/versions/1/export?format=coco"),
         ("POST", "/api/projects/1/versions"),
         ("GET", "/api/projects/1/versions"),
     ):

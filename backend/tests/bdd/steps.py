@@ -307,6 +307,11 @@ def intruder(world: World, email: str, what: str) -> None:
             f"/api/versions/{world.versions[-1]}/images",
             {},
         ),
+        "export the version": (
+            "GET",
+            f"/api/versions/{world.versions[-1]}/export?format=coco",
+            {},
+        ),
         "delete the version": ("DELETE", f"/api/versions/{world.versions[-1]}", {}),
     }
     method, url, kw = routes[what]
@@ -440,6 +445,12 @@ def round_trip(world: World, name: str, fmt: str) -> None:
 def _files(data: bytes) -> dict[str, bytes]:
     z = zipfile.ZipFile(io.BytesIO(data))
     return {n: z.read(n) for n in z.namelist()}
+
+
+@then(parsers.parse('the export has a "{folder}" folder'))
+def export_has_folder(world: World, folder: str) -> None:
+    names = _files(world.exports[1])
+    assert any(n.startswith(f"{folder}/") for n in names), sorted(names)
 
 
 @then("the two exports contain identical files")
@@ -610,6 +621,12 @@ def clear_boxes(world: World) -> None:
 @when("I delete the version")
 def delete_version(world: World) -> None:
     world.call("DELETE", f"/api/versions/{world.versions[-1]}")
+
+
+@when(parsers.parse('I export the version as "{fmt}"'))
+def export_version(world: World, fmt: str) -> None:
+    world.call("GET", f"/api/versions/{world.versions[-1]}/export?format={fmt}")
+    world.exports = (world.exports[1], world.resp.content)  # the last two
 
 
 @when("I list the version's images")

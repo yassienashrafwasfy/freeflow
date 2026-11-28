@@ -3109,6 +3109,109 @@
         ]
       }
     },
+    "/api/versions/{version_id}/export": {
+      "get": {
+        "description": "Reproducible: a version never changes, so the same version always gives the same archive. Unlike `GET /projects/{id}/export`, which exports the live, still-changing project, this one is safe to cite in an experiment.",
+        "operationId": "export_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "enum": [
+                "coco",
+                "yolo",
+                "voc"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Zip archive (streamed) with one folder per non-empty split",
+            "headers": {
+              "Content-Disposition": {
+                "description": "attachment; filename=version-<number>-<format>.zip",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "The version is not ready"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Export a ready version as a COCO, YOLO or VOC zip (split folders)",
+        "tags": [
+          "export"
+        ]
+      }
+    },
     "/api/versions/{version_id}/images": {
       "get": {
         "operationId": "list_version_images",

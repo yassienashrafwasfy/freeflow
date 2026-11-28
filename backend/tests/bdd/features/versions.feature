@@ -92,3 +92,25 @@ Feature: Dataset versions
     And I delete the version
     Then the response status is 204
     And the version no longer exists
+
+  # REQ: REQ-EXP-006
+  Scenario: A version cannot be exported before it is built
+    When I create a version named "first"
+    And I export the version as "coco"
+    Then the response status is 409
+
+  # REQ: REQ-EXP-006
+  Scenario Outline: A ready version exports with split folders and the same bytes every time
+    When I create a version named "first" with config {"splits": {"seed": 3}}
+    And the worker builds the queued versions
+    And I export the version as "<format>"
+    And I export the version as "<format>"
+    Then the response status is 200
+    And the two exports contain identical files
+    And the export has a "train" folder
+
+    Examples:
+      | format |
+      | coco   |
+      | yolo   |
+      | voc    |

@@ -37,4 +37,5 @@ Feature: Per-user privacy
       | list the versions            |
       | read the version             |
       | list the version's images    |
+      | export the version           |
       | delete the version           |

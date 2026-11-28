@@ -277,7 +277,7 @@ flowchart LR
 
 ### Dataset versions (`backend/tests/bdd/features/versions.feature`)
 
-12 scenarios.
+14 scenarios.
 
 ```mermaid
 flowchart LR
@@ -330,6 +330,14 @@ flowchart LR
     s9_12 --> s9_12g["Given: I am logged in as ann@x.co (+3 more)"]
     s9_12g --> s9_12w["When: I create a version named first (+2 more)"]
     s9_12w --> s9_12t["Then: the response status is 204 (+1 more)"]
+    F9 --> s9_13["A version cannot be exported before it is built"]
+    s9_13 --> s9_13g["Given: I am logged in as ann@x.co (+3 more)"]
+    s9_13g --> s9_13w["When: I create a version named first (+1 more)"]
+    s9_13w --> s9_13t["Then: the response status is 409"]
+    F9 --> s9_14["A ready version exports with split folders and the same b... (outline)"]
+    s9_14 --> s9_14g["Given: I am logged in as ann@x.co (+3 more)"]
+    s9_14g --> s9_14w["When: I create a version named first with config splits : seed : 3 (+3 more)"]
+    s9_14w --> s9_14t["Then: the response status is 200 (+2 more)"]
 ```
 
 ### Labeling in the browser (`frontend/tests/features/labeling.feature`)
