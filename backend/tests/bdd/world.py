@@ -18,6 +18,7 @@ import httpx
 from freeflow.config import Settings
 from freeflow.main import create_app
 from freeflow.storage import MemoryStorage
+from tests.api.versions_support import build_all
 from tests.conftest import PASSWORD, TEST_SECRET
 
 
@@ -33,12 +34,14 @@ class World:
         self.image_ids: dict[str, int] = {}
         self.last_image = 0
         self.exports: tuple[bytes, bytes] = (b"", b"")
+        self.versions: list[int] = []
         self.runner.run(self._start(db_url))
 
     async def _start(self, db_url: str) -> None:
         app = create_app(
             Settings(database_url=db_url, jwt_secret=TEST_SECRET), MemoryStorage()
         )
+        self.app = app
         await self._stack.enter_async_context(app.router.lifespan_context(app))
         await app.state.db.reset()
         self.client = await self._stack.enter_async_context(
@@ -46,6 +49,10 @@ class World:
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             )
         )
+
+    def build_versions(self) -> list[str]:
+        """Run the worker until the job queue is empty."""
+        return list(self.runner.run(build_all(self.app)))
 
     def close(self) -> None:
         self.runner.run(self._stack.aclose())

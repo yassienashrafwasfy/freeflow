@@ -230,6 +230,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a project's dataset versions, newest first */
+        get: operations["list_versions"];
+        put?: never;
+        /**
+         * Create a dataset version (built in the background)
+         * @description Freezes the project's classes, images, boxes and train/val/test split (manual assignments are kept, the rest is filled by a seeded, class-stratified shuffle) and queues the build. Poll `GET /versions/{id}` until `status` is `ready`.
+         */
+        post: operations["create_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a dataset version (status, progress, frozen config, stats) */
+        get: operations["get_version"];
+        put?: never;
+        post?: never;
+        /** Delete a version and its stored images */
+        delete: operations["delete_version"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/versions/{version_id}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Page through a ready version's images */
+        get: operations["list_version_images"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -279,6 +335,19 @@ export interface components {
             /** Y */
             y: number;
         };
+        /**
+         * Augmentation
+         * @description Train images only: ``copies_per_image`` extra images each; originals are kept.
+         */
+        Augmentation: {
+            /**
+             * Copies Per Image
+             * @default 1
+             */
+            copies_per_image: number;
+            /** Steps */
+            steps: (components["schemas"]["HorizontalFlip"] | components["schemas"]["VerticalFlip"] | components["schemas"]["Rotation"] | components["schemas"]["Brightness"] | components["schemas"]["Mosaic"])[];
+        };
         /** Body_import_project */
         Body_import_project: {
             /**
@@ -291,6 +360,27 @@ export interface components {
         Body_upload_images: {
             /** Files */
             files: string[];
+        };
+        /**
+         * Brightness
+         * @description Scale brightness by a random factor in [1 - limit, 1 + limit].
+         */
+        Brightness: {
+            /**
+             * Limit
+             * @default 0.2
+             */
+            limit: number;
+            /**
+             * Probability
+             * @default 0.5
+             */
+            probability: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "brightness";
         };
         /** ClassIn */
         ClassIn: {
@@ -310,6 +400,13 @@ export interface components {
             /** Position */
             position: number;
         };
+        /** ClassTotal */
+        ClassTotal: {
+            /** Annotations */
+            annotations: number;
+            /** Name */
+            name: string;
+        };
         /** Credentials */
         Credentials: {
             /**
@@ -328,6 +425,41 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /**
+         * FitCropResize
+         * @description Scale to cover width x height, then crop the overflow around the centre.
+         */
+        FitCropResize: {
+            /** Height */
+            height: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            mode: "fit_crop";
+            /** Width */
+            width: number;
+        };
+        /**
+         * FitPadResize
+         * @description Scale to fit inside width x height, then pad the rest with ``pad_color``.
+         */
+        FitPadResize: {
+            /** Height */
+            height: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            mode: "fit_pad";
+            /**
+             * Pad Color
+             * @default #000000
+             */
+            pad_color: string;
+            /** Width */
+            width: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -340,6 +472,19 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** HorizontalFlip */
+        HorizontalFlip: {
+            /**
+             * Probability
+             * @default 0.5
+             */
+            probability: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "horizontal_flip";
         };
         /** ImageOut */
         ImageOut: {
@@ -396,6 +541,49 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * Mosaic
+         * @description With this probability an augmented copy is a 2x2 mosaic of train images.
+         */
+        Mosaic: {
+            /**
+             * Probability
+             * @default 0.5
+             */
+            probability: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "mosaic";
+        };
+        /** OriginTotals */
+        OriginTotals: {
+            /** Augmented */
+            augmented: number;
+            /** Mosaic */
+            mosaic: number;
+            /** Original */
+            original: number;
+        };
+        /**
+         * Preprocessing
+         * @description Applied to every split, in this order: auto-orient, resize, grayscale.
+         */
+        Preprocessing: {
+            /**
+             * Auto Orient
+             * @default false
+             */
+            auto_orient: boolean;
+            /**
+             * Grayscale
+             * @default false
+             */
+            grayscale: boolean;
+            /** Resize */
+            resize?: (components["schemas"]["StretchResize"] | components["schemas"]["FitPadResize"] | components["schemas"]["FitCropResize"]) | null;
+        };
         /** ProjectIn */
         ProjectIn: {
             /** Name */
@@ -407,6 +595,27 @@ export interface components {
             id: number;
             /** Name */
             name: string;
+        };
+        /**
+         * Rotation
+         * @description Rotate by a random angle in [-max_degrees, +max_degrees]; boxes are re-fitted.
+         */
+        Rotation: {
+            /**
+             * Max Degrees
+             * @default 15
+             */
+            max_degrees: number;
+            /**
+             * Probability
+             * @default 0.5
+             */
+            probability: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "rotation";
         };
         /**
          * SplitAssignmentIn
@@ -457,6 +666,58 @@ export interface components {
         SplitIn: {
             /** Split */
             split: ("train" | "val" | "test") | null;
+        };
+        /**
+         * SplitRatios
+         * @description Share of *all* the project's images that ends up in each split (sum to 1).
+         *
+         *     Images already assigned by hand keep their split and count towards these
+         *     shares; only the unassigned ones are shuffled (stratified by their rarest
+         *     class) to fill what is missing. ``seed`` makes the shuffle reproducible; the
+         *     server picks one when it is omitted and always records it in the config.
+         */
+        SplitRatios: {
+            /** Seed */
+            seed?: number | null;
+            /**
+             * Test
+             * @default 0.1
+             */
+            test: number;
+            /**
+             * Train
+             * @default 0.7
+             */
+            train: number;
+            /**
+             * Val
+             * @default 0.2
+             */
+            val: number;
+        };
+        /** SplitTotals */
+        SplitTotals: {
+            /** Test */
+            test: number;
+            /** Train */
+            train: number;
+            /** Val */
+            val: number;
+        };
+        /**
+         * StretchResize
+         * @description Resize to exactly width x height, ignoring the aspect ratio.
+         */
+        StretchResize: {
+            /** Height */
+            height: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            mode: "stretch";
+            /** Width */
+            width: number;
         };
         /** TokenOut */
         TokenOut: {
@@ -513,6 +774,139 @@ export interface components {
         ValidationErrorOut: {
             /** Detail */
             detail: components["schemas"]["ValidationErrorItem"][];
+        };
+        /** VersionConfig */
+        VersionConfig: {
+            augmentation?: components["schemas"]["Augmentation"] | null;
+            /**
+             * Min Box Visibility
+             * @default 0.3
+             */
+            min_box_visibility: number;
+            /** Name */
+            name: string;
+            preprocessing?: components["schemas"]["Preprocessing"];
+            splits?: components["schemas"]["SplitRatios"];
+        };
+        /** VersionImageOut */
+        VersionImageOut: {
+            /** Annotation Count */
+            annotation_count: number;
+            /** Filename */
+            filename: string;
+            /** Height */
+            height: number;
+            /** Id */
+            id: number;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "original" | "augmented" | "mosaic";
+            /**
+             * Source Image Id
+             * @description The project image it was made from
+             */
+            source_image_id: number;
+            /**
+             * Split
+             * @enum {string}
+             */
+            split: "train" | "val" | "test";
+            /** Width */
+            width: number;
+        };
+        /** VersionImagePageOut */
+        VersionImagePageOut: {
+            /** Items */
+            items: components["schemas"]["VersionImageOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * VersionOut
+         * @description A dataset version. ``config`` is the frozen request, seed included.
+         */
+        VersionOut: {
+            config: components["schemas"]["VersionConfig"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Error
+             * @description Why a failed version failed
+             */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Number
+             * @description Per-project, increasing, never reused
+             */
+            number: number;
+            /**
+             * Progress Done
+             * @description Source images processed so far
+             */
+            progress_done: number;
+            /**
+             * Progress Total
+             * @description Source images in the version
+             */
+            progress_total: number;
+            /** Project Id */
+            project_id: number;
+            /** Started At */
+            started_at: string | null;
+            /** @description Set once the version is ready */
+            stats: components["schemas"]["VersionStatsOut"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "running" | "ready" | "failed";
+        };
+        /**
+         * VersionStatsOut
+         * @description What a finished version contains.
+         */
+        VersionStatsOut: {
+            /** Annotations */
+            annotations: number;
+            /** By Class */
+            by_class: components["schemas"]["ClassTotal"][];
+            by_origin: components["schemas"]["OriginTotals"];
+            by_split: components["schemas"]["SplitTotals"];
+            /**
+             * Images
+             * @description Output images (originals plus augmented copies)
+             */
+            images: number;
+            /** @description Source images per split */
+            sources: components["schemas"]["SplitTotals"];
+        };
+        /** VerticalFlip */
+        VerticalFlip: {
+            /**
+             * Probability
+             * @default 0.5
+             */
+            probability: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "vertical_flip";
         };
     };
     responses: never;
@@ -1468,6 +1862,293 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationErrorOut"] | components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    list_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOut"][];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionConfig"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOut"];
+                };
+            };
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too many versions of this project are still being built */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Invalid config, or the project exceeds a configured limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorOut"] | components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    get_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description The version is being built right now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_version_images: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                split?: ("train" | "val" | "test") | null;
+            };
+            header?: never;
+            path: {
+                version_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionImagePageOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description The version is not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

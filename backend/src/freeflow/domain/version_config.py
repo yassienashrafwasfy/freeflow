@@ -23,11 +23,12 @@ Seed = Annotated[int, Field(ge=0, le=SEED_MAX)]
 
 
 class SplitRatios(BaseModel):
-    """Share of the *unassigned* images that goes to each split (they sum to 1).
+    """Share of *all* the project's images that ends up in each split (sum to 1).
 
-    Images already assigned by hand keep their split and count towards the
-    totals. ``seed`` makes the shuffle reproducible; it is chosen by the server
-    when omitted and always recorded in the stored config.
+    Images already assigned by hand keep their split and count towards these
+    shares; only the unassigned ones are shuffled (stratified by their rarest
+    class) to fill what is missing. ``seed`` makes the shuffle reproducible; the
+    server picks one when it is omitted and always records it in the config.
     """
 
     model_config = _STRICT

@@ -99,6 +99,8 @@ _STATEMENTS = [
     "CREATE INDEX IF NOT EXISTS ix_version_images_version_id_id"
     " ON version_images (version_id, id)",
     "CREATE INDEX IF NOT EXISTS ix_version_images_source_id ON version_images (source_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_version_images_version_id_storage_key"
+    " ON version_images (version_id, storage_key)",
     """
     CREATE TABLE IF NOT EXISTS version_annotations (
         id SERIAL PRIMARY KEY,

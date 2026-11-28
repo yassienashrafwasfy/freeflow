@@ -20,6 +20,7 @@ indexes:
   ix_version_sources_version_id_id: The worker reads a version's sources in id order, keyset-paged; also the version -> sources cascade.
   ix_version_images_version_id_id: Paged listing and export of a version's images in id order; also the version -> images cascade.
   ix_version_images_source_id: Target of the source -> output images cascade.
+  uq_version_images_version_id_storage_key: One stored object per output image of a version; a half-applied retry fails loudly instead of duplicating rows.
   ix_version_annotations_image_id_id: Per-image reads for export and the output image -> annotations cascade.
   ix_version_annotations_class_id: Target of the version class -> annotations cascade (without it deleting a version scans every annotation per class).
   ix_jobs_version_id: Target of the version -> jobs cascade and the delete-version lock.

@@ -187,6 +187,13 @@ class VersionImage(Base):
     __table_args__ = (
         Index("ix_version_images_version_id_id", "version_id", "id"),
         Index("ix_version_images_source_id", "source_id"),
+        # One stored object per output; makes a half-applied retry a loud error.
+        Index(
+            "uq_version_images_version_id_storage_key",
+            "version_id",
+            "storage_key",
+            unique=True,
+        ),
         CheckConstraint(
             "origin IN ('original', 'augmented', 'mosaic')",
             name="ck_version_images_origin",

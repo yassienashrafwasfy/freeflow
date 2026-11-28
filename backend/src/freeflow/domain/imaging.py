@@ -24,10 +24,13 @@ class ImageRejectedError(ValueError):
     """The image cannot be processed (undecodable or over the pixel limit)."""
 
 
-def _open(data: bytes, max_pixels: int) -> Image.Image:
-    """Open with Pillow's bomb guard at the limit (it errors at 2x; we check 1x)."""
-    Image.MAX_IMAGE_PIXELS = max_pixels
-    with warnings.catch_warnings():  # the 1x-2x warning: our own check follows
+def _open(data: bytes) -> Image.Image:
+    """Open lazily. Our own size check follows; Pillow's global bomb guard stays as is.
+
+    (Setting ``Image.MAX_IMAGE_PIXELS`` here would leak into every other user of
+    Pillow in the process, so the limit is enforced by the callers instead.)
+    """
+    with warnings.catch_warnings():  # Pillow's 1x-2x warning: we check the size next
         warnings.simplefilter("ignore", Image.DecompressionBombWarning)
         return Image.open(io.BytesIO(data))
 
@@ -35,7 +38,7 @@ def _open(data: bytes, max_pixels: int) -> Image.Image:
 def decode(data: bytes, max_pixels: int) -> tuple[Pixels, int]:
     """RGB pixels and EXIF orientation (1 when absent); transparency goes on white."""
     try:
-        with _open(data, max_pixels) as im:
+        with _open(data) as im:
             if im.size[0] * im.size[1] > max_pixels:
                 raise ImageRejectedError(_too_big(im.size, max_pixels))
             return _rgb(im), _orientation(im)
@@ -48,7 +51,7 @@ def decode(data: bytes, max_pixels: int) -> tuple[Pixels, int]:
 def peek(data: bytes, max_pixels: int) -> tuple[int, int, int]:
     """Width, height and EXIF orientation without decoding the pixels."""
     try:
-        with _open(data, max_pixels) as im:
+        with _open(data) as im:
             if im.size[0] * im.size[1] > max_pixels:
                 raise ImageRejectedError(_too_big(im.size, max_pixels))
             return im.size[0], im.size[1], _orientation(im)

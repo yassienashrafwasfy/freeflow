@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from freeflow.domain.version_config import VersionConfig
 from freeflow.schemas import INT32_MAX, Split
 
 _STRICT_IN = ConfigDict(extra="forbid")
@@ -46,3 +48,72 @@ class SplitCountsOut(BaseModel):
     test: int
     unassigned: int
     total: int
+
+
+VersionStatus = Literal["pending", "running", "ready", "failed"]
+ImageOrigin = Literal["original", "augmented", "mosaic"]
+
+
+class SplitTotals(BaseModel):
+    train: int
+    val: int
+    test: int
+
+
+class OriginTotals(BaseModel):
+    original: int
+    augmented: int
+    mosaic: int
+
+
+class ClassTotal(BaseModel):
+    name: str
+    annotations: int
+
+
+class VersionStatsOut(BaseModel):
+    """What a finished version contains."""
+
+    sources: SplitTotals = Field(description="Source images per split")
+    images: int = Field(description="Output images (originals plus augmented copies)")
+    by_split: SplitTotals
+    by_origin: OriginTotals
+    annotations: int
+    by_class: list[ClassTotal]
+
+
+class VersionOut(BaseModel):
+    """A dataset version. ``config`` is the frozen request, seed included."""
+
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    number: int = Field(description="Per-project, increasing, never reused")
+    name: str
+    status: VersionStatus
+    config: VersionConfig
+    stats: VersionStatsOut | None = Field(description="Set once the version is ready")
+    progress_done: int = Field(description="Source images processed so far")
+    progress_total: int = Field(description="Source images in the version")
+    error: str | None = Field(description="Why a failed version failed")
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class VersionImageOut(BaseModel):
+    id: int
+    source_image_id: int = Field(description="The project image it was made from")
+    filename: str
+    split: Split
+    origin: ImageOrigin
+    width: int
+    height: int
+    annotation_count: int
+
+
+class VersionImagePageOut(BaseModel):
+    items: list[VersionImageOut]
+    total: int
+    limit: int
+    offset: int

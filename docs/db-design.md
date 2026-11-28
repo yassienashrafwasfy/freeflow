@@ -281,7 +281,7 @@ An output image of a version (the preprocessed original or an augmented copy), s
 | Column | Type | Null | Key | References / ON DELETE | Lookup covered by |
 |---|---|---|---|---|---|
 | `id` | `INTEGER` | no | PK | - | - |
-| `version_id` | `INTEGER` | no | - | dataset_versions.id ON DELETE CASCADE | ix_version_images_version_id_id |
+| `version_id` | `INTEGER` | no | - | dataset_versions.id ON DELETE CASCADE | ix_version_images_version_id_id, uq_version_images_version_id_storage_key |
 | `source_id` | `INTEGER` | no | - | version_sources.id ON DELETE CASCADE | ix_version_images_source_id |
 | `split` | `VARCHAR(5)` | no | - | - | - |
 | `origin` | `VARCHAR(10)` | no | - | - | - |
@@ -324,6 +324,7 @@ Primary-key and UNIQUE constraints also create indexes implicitly; the table lis
 | `ix_version_sources_version_id_id` | `version_sources` | `version_id`, `id` | no | The worker reads a version's sources in id order, keyset-paged; also the version -> sources cascade. |
 | `ix_version_images_source_id` | `version_images` | `source_id` | no | Target of the source -> output images cascade. |
 | `ix_version_images_version_id_id` | `version_images` | `version_id`, `id` | no | Paged listing and export of a version's images in id order; also the version -> images cascade. |
+| `uq_version_images_version_id_storage_key` | `version_images` | `version_id`, `storage_key` | yes | One stored object per output image of a version; a half-applied retry fails loudly instead of duplicating rows. |
 | `ix_version_annotations_class_id` | `version_annotations` | `class_id` | no | Target of the version class -> annotations cascade (without it deleting a version scans every annotation per class). |
 | `ix_version_annotations_image_id_id` | `version_annotations` | `version_image_id`, `id` | no | Per-image reads for export and the output image -> annotations cascade. |
 

@@ -38,10 +38,11 @@ def largest_remainder(total: int, weights: Sequence[float]) -> list[int]:
     weight_sum = sum(weights)
     if total <= 0 or weight_sum <= 0:
         return [0] * len(weights)
-    exact = [total * w / weight_sum for w in weights]
+    # Rounded so float noise (8 * 0.7 = 5.6000000000000005) cannot decide ties.
+    exact = [round(total * w / weight_sum, 9) for w in weights]
     parts = [int(e) for e in exact]
     by_remainder = sorted(
-        range(len(weights)), key=lambda i: (-(exact[i] - parts[i]), i)
+        range(len(weights)), key=lambda i: (-round(exact[i] - parts[i], 9), i)
     )
     for i in by_remainder[: total - sum(parts)]:
         parts[i] += 1

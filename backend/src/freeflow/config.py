@@ -22,3 +22,18 @@ class Settings(BaseSettings):
     import_max_zip_bytes: int = 1024 * 1024**2
     import_max_unpacked_bytes: int = 4096 * 1024**2
     import_max_entries: int = 100_000
+    # Dataset versions (see docs/architecture.md).
+    version_max_output_images: int = 100_000  # originals + augmented copies
+    version_max_source_pixels: int = 25_000_000  # width * height of one source
+    version_max_target_side: int = 4096  # resize width/height
+    version_max_active_per_project: int = 5  # pending or running at once
+    # Worker (``python -m freeflow.worker``).
+    worker_batch_size: int = 16  # source images per DB transaction
+    worker_poll_seconds: float = 2.0
+    worker_alive_file: str = (
+        "/tmp/worker.alive"  # noqa: S108 - tmpfs, read by the healthcheck
+    )
+    job_visibility_seconds: int = 120  # a running job silent this long is retried
+    job_heartbeat_seconds: float = 15.0
+    job_max_attempts: int = 3
+    job_retry_backoff_seconds: int = 10  # attempt n waits n * this

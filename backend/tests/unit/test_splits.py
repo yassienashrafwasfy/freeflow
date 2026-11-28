@@ -26,6 +26,8 @@ def test_largest_remainder_sums_exactly_and_is_proportional() -> None:
     assert largest_remainder(0, [1, 2]) == [0, 0]
     assert largest_remainder(5, [0, 0]) == [0, 0]
     assert largest_remainder(3, [0, 1, 0]) == [0, 3, 0]
+    # float noise must not break ties: 5.6 / 1.6 / 0.8 -> the .6 tie goes to train
+    assert largest_remainder(8, [0.7, 0.2, 0.1]) == [6, 1, 1]
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 10, 11, 99, 100, 101])

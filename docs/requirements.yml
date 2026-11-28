@@ -258,6 +258,113 @@ requirements:
     tests:
       - backend/tests/api/test_splits_api.py::test_import_keeps_the_split_folder_each_image_was_in
     code: [backend/src/freeflow/api.py, backend/src/freeflow/domain/dataset.py]
+  - id: REQ-SPLIT-002
+    title: Seeded, class-stratified split by ratio
+    story: As a data scientist, creating a version keeps the splits I assigned by hand and fills the unassigned images to the requested train/val/test ratios with a seeded shuffle that is stratified by each image's rarest class, so every class is spread over the splits and the same seed gives the same split.
+    operations: []
+    tests:
+      - backend/tests/unit/test_splits.py
+      - backend/tests/api/test_versions_api.py::test_manual_splits_are_kept_and_the_assignment_is_frozen
+    code: [backend/src/freeflow/domain/splits.py, backend/src/freeflow/versions_api.py]
+  - id: REQ-VER-001
+    title: Create and follow a dataset version
+    story: As a data scientist I can create a version of a project (name, split ratios and seed, preprocessing, augmentation); the request returns 202 at once, I can poll its status and progress, list a project's versions and read the frozen config, seed and statistics.
+    operations: [create_version, list_versions, get_version]
+    tests:
+      - backend/tests/api/test_versions_api.py::test_create_returns_202_with_the_frozen_config
+      - backend/tests/api/test_versions_api.py::test_server_picks_and_records_a_seed_when_omitted
+      - backend/tests/api/test_versions_api.py::test_list_is_newest_first_and_get_matches
+      - backend/tests/api/test_versions_api.py::test_build_produces_ready_version_with_stats_and_images
+      - backend/tests/api/test_versions_api.py::test_concurrent_creates_get_distinct_numbers
+      - backend/tests/api/test_versions_api.py::test_create_uses_a_constant_number_of_queries
+    code: [backend/src/freeflow/versions_api.py, backend/src/freeflow/version_schemas.py, backend/src/freeflow/db.py]
+  - id: REQ-VER-002
+    title: A version is an immutable snapshot
+    story: As a data scientist, a version never changes after it is created - editing, relabelling or deleting images, classes or splits in the project afterwards (or while the build is still queued) does not alter the version's images, boxes, classes or statistics.
+    operations: []
+    tests:
+      - backend/tests/api/test_versions_api.py::test_a_version_is_immutable_once_built
+      - backend/tests/api/test_versions_api.py::test_edits_between_create_and_build_do_not_leak_in
+    code: [backend/src/freeflow/versions_api.py, backend/src/freeflow/worker.py]
+  - id: REQ-VER-003
+    title: Delete a version
+    story: As a data scientist I can delete a version; its stored images and rows go with it, other versions are untouched, and a version that is being built right now is refused with 409.
+    operations: [delete_version]
+    tests:
+      - backend/tests/api/test_versions_api.py::test_delete_removes_rows_and_stored_objects_of_that_version_only
+      - backend/tests/api/test_versions_api.py::test_delete_a_pending_version_and_a_stale_running_one
+      - backend/tests/api/test_versions_api.py::test_deleting_the_project_removes_its_versions
+      - backend/tests/unit/test_storage.py
+    code: [backend/src/freeflow/versions_api.py, backend/src/freeflow/storage.py]
+  - id: REQ-VER-004
+    title: Browse a ready version
+    story: As a data scientist I can page through a ready version's images (filter by split) and see each one's origin (original, augmented, mosaic), size, annotation count and the project image it came from; before it is ready the answer is 409.
+    operations: [list_version_images]
+    tests:
+      - backend/tests/api/test_versions_api.py::test_image_listing_pages_filters_and_links_back_to_sources
+      - backend/tests/api/test_versions_api.py::test_images_and_export_are_409_until_ready
+      - backend/tests/api/test_versions_api.py::test_paging_parameters_are_validated
+    code: [backend/src/freeflow/versions_api.py]
+  - id: REQ-VER-005
+    title: Versions are reproducible
+    story: As a data scientist, the same project state, config and seed always give the same split and byte-identical output images, hashes and boxes, however many times and on whichever worker the version is built.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_versions_api.py::test_same_seed_gives_identical_versions
+      - backend/tests/unit/test_versions_domain.py::test_same_seed_gives_identical_bytes_across_runs
+      - backend/tests/unit/test_versions_domain.py::test_derive_seed_is_stable_and_31_bit
+      - backend/tests/api/test_worker.py::test_a_retry_resumes_after_the_last_committed_batch_with_identical_output
+    code: [backend/src/freeflow/domain/versions.py, backend/src/freeflow/domain/augment.py]
+  - id: REQ-VER-006
+    title: Version limits and strict config
+    story: As an operator, version requests are validated strictly (unknown fields, ratios that do not add up, out-of-range values are 422) and bounded by settings (output images, source pixels, resize side, concurrent builds per project).
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/unit/test_version_config.py
+      - backend/tests/api/test_versions_api.py::test_project_without_images_is_422
+      - backend/tests/api/test_versions_api.py::test_output_limit_is_422
+      - backend/tests/api/test_versions_api.py::test_pixel_and_resize_limits_are_422
+      - backend/tests/api/test_versions_api.py::test_active_version_cap_is_409
+      - backend/tests/api/test_versions_api.py::test_invalid_config_is_422
+    code: [backend/src/freeflow/domain/version_config.py, backend/src/freeflow/config.py, backend/src/freeflow/versions_api.py]
+  - id: REQ-PRE-001
+    title: Preprocessing
+    story: As a data scientist I can resize (stretch, fit with padding, fit with crop), auto-orient by EXIF and convert to grayscale; it applies to every split and the boxes follow the pixels.
+    operations: []
+    tests:
+      - backend/tests/unit/test_augment.py
+      - backend/tests/unit/test_imaging.py
+      - backend/tests/api/test_versions_api.py::test_preprocessing_applies_to_every_split_and_scales_boxes
+    code: [backend/src/freeflow/domain/augment.py, backend/src/freeflow/domain/imaging.py]
+  - id: REQ-AUG-001
+    title: Augmentation of the training split
+    story: As a data scientist I can add augmented copies (flip, rotation, brightness, mosaic) of the training images only, the originals are kept, and the boxes are transformed with the pixels; copies that lose all their boxes are dropped.
+    operations: []
+    tests:
+      - backend/tests/unit/test_augment.py
+      - backend/tests/unit/test_versions_domain.py
+      - backend/tests/api/test_versions_api.py::test_augmented_boxes_stay_inside_the_image
+    code: [backend/src/freeflow/domain/augment.py, backend/src/freeflow/domain/versions.py]
+  - id: REQ-OPS-006
+    title: Durable background jobs
+    story: As an operator, version builds run from a Postgres job table - concurrent workers never take the same job, a job whose worker dies is retried after a visibility timeout, failures are retried with backoff and then fail the version with an error, a stale worker cannot write after losing its lease, and a graceful stop hands the job back.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_worker.py
+    code: [backend/src/freeflow/jobs.py, backend/src/freeflow/worker.py]
+  - id: REQ-OPS-007
+    title: Bounded worker memory and queries
+    story: As an operator, the worker handles one source image at a time, caps decoded image size, and writes to the database with a fixed number of statements per batch, so memory and query counts do not grow with the dataset.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_worker.py::test_database_statements_depend_on_batches_not_on_images
+      - backend/tests/api/test_worker.py::test_the_pixel_limit_is_enforced_by_the_worker_too
+      - backend/tests/unit/test_imaging.py::test_oversized_and_corrupt_images_are_rejected
+    code: [backend/src/freeflow/worker.py, backend/src/freeflow/domain/imaging.py]
   - id: REQ-OPS-004
     title: Alembic schema migrations
     story: As an operator the container migrates the schema (baseline, content_hash, splits and dataset versions) before the app starts, and databases created by the old create_all are adopted without data loss.

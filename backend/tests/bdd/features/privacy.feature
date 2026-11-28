@@ -8,6 +8,7 @@ Feature: Per-user privacy
     And I have a project "Secret"
     And the project has the classes "cat"
     And the project has an image "a.png" of 200x100
+    And I have built a dataset version
 
   # REQ: REQ-PRIV-001, REQ-PROJ-001
   Scenario: Other users do not see my projects
@@ -32,3 +33,8 @@ Feature: Per-user privacy
       | assign the image to a split  |
       | bulk assign splits           |
       | read the split counts        |
+      | create a version             |
+      | list the versions            |
+      | read the version             |
+      | list the version's images    |
+      | delete the version           |
