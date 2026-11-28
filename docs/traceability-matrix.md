@@ -10,9 +10,9 @@ Requirements live in `docs/requirements.yml`; scenarios link with `# REQ: REQ-..
 
 | Measure | Count |
 |---|---|
-| Requirements | 50 |
-| Requirements with a scenario | 41 / 50 |
-| Requirements with explicit automated tests | 50 / 50 |
+| Requirements | 51 |
+| Requirements with a scenario | 41 / 51 |
+| Requirements with explicit automated tests | 51 / 51 |
 | Scenarios traced to a requirement | 61 / 61 |
 | API operations traced to a requirement | 25 / 25 |
 
@@ -60,6 +60,7 @@ Requirements live in `docs/requirements.yml`; scenarios link with `# REQ: REQ-..
 | **REQ-AUG-001** Augmentation of the training split | As a data scientist I can add augmented copies (flip, rotation, brightness, mosaic) of the training images only, the originals are kept, and the boxes are transformed with the pixels; copies that lose all their boxes are dropped. | - | backend/tests/bdd/features/versions.feature:76 Augmentation adds copies of training images only | `backend/tests/unit/test_augment.py (18 tests)`<br>`backend/tests/unit/test_versions_domain.py (14 tests)`<br>`backend/tests/api/test_versions_api.py::test_augmented_boxes_stay_inside_the_image` | `backend/src/freeflow/domain/augment.py`<br>`backend/src/freeflow/domain/versions.py` |
 | **REQ-OPS-006** Durable background jobs | As an operator, version builds run from a Postgres job table - concurrent workers never take the same job, a job whose worker dies is retried after a visibility timeout, failures are retried with backoff and then fail the version with an error, a stale worker cannot write after losing its lease, and a graceful stop hands the job back. | - | - | `backend/tests/api/test_worker.py (21 tests)` | `backend/src/freeflow/jobs.py`<br>`backend/src/freeflow/worker.py` |
 | **REQ-OPS-007** Bounded worker memory and queries | As an operator, the worker handles one source image at a time, caps decoded image size, and writes to the database with a fixed number of statements per batch, so memory and query counts do not grow with the dataset. | - | - | `backend/tests/api/test_worker.py::test_database_statements_depend_on_batches_not_on_images`<br>`backend/tests/api/test_worker.py::test_the_pixel_limit_is_enforced_by_the_worker_too`<br>`backend/tests/unit/test_imaging.py::test_oversized_and_corrupt_images_are_rejected` | `backend/src/freeflow/worker.py`<br>`backend/src/freeflow/domain/imaging.py` |
+| **REQ-OPS-008** Hardened worker service | As an operator the version worker runs from the same image as the app but as its own compose service, as a non-root user with a read-only root filesystem, no added capabilities, no new privileges, no published ports, only the internal network, memory, cpu and process limits, and a healthcheck on a heartbeat file. | - | - | `backend/tests/unit/test_compose.py (7 tests)` | `docker-compose.yml`<br>`Dockerfile`<br>`backend/src/freeflow/worker.py` |
 | **REQ-OPS-004** Alembic schema migrations | As an operator the container migrates the schema (baseline, content_hash, splits and dataset versions) before the app starts, and databases created by the old create_all are adopted without data loss. | - | - | `backend/tests/api/test_migrations.py (9 tests)` | `backend/src/freeflow/migrate.py`<br>`backend/src/freeflow/migrations`<br>`Dockerfile` |
 | **REQ-OPS-005** Hash backfill for pre-existing images | As an operator I can run scripts/backfill-hashes.sh to fill content_hash for images uploaded before the column existed; it resumes, skips unreadable files and reports progress. | - | - | `backend/tests/api/test_backfill.py (4 tests)` | `backend/src/freeflow/backfill.py`<br>`scripts/backfill-hashes.sh` |
 | **REQ-UI-001** Browser login and project list | As a user I can log in from the browser and see my projects; failures show an error. | - | frontend/tests/features/labeling.feature:10 Logging in lists my projects<br>frontend/tests/features/labeling.feature:16 A wrong password shows an error<br>frontend/tests/features/labeling.feature:22 Creating a project | `frontend/src/components/App.test.tsx (9 tests)`<br>`frontend/tests/labeling.test.tsx (7 tests)` | `frontend/src/components/App.tsx`<br>`frontend/src/lib/api.ts` |

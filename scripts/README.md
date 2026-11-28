@@ -15,8 +15,8 @@ idempotent and never print secrets. They are shellcheck-clean:
 | `gen-openapi.sh` | Rewrite `backend/openapi.json` from the live app. |
 | `backfill-hashes.sh` | Fill `images.content_hash` (SHA-256) for images uploaded before the column existed, inside the running app container (`--local` to run from this checkout). Batched (`--batch N`), only touches rows still NULL so it is safe to re-run or resume, skips and lists missing/unreadable files, prints progress. |
 | `export-requirements.sh` | Rewrite `backend/requirements*.txt` from `uv.lock`. |
-| `stack-up.sh` / `stack-down.sh` | Build and start / stop the production-like compose stack (project `freeflow`, app on `127.0.0.1:8000`). `stack-down.sh --volumes` also drops data. |
-| `stack-smoke.sh` | Starts an isolated stack (project `freeflow-smoke`, fresh volumes), runs a curl flow (healthz, register, login, project, class, PNG upload, annotate, export x3) and tears it down. `--keep` leaves it running. |
+| `stack-up.sh` / `stack-down.sh` | Build and start / stop the production-like compose stack (app, worker, db, minio; project `freeflow`, app on `127.0.0.1:8000`). `stack-down.sh --volumes` also drops data. |
+| `stack-smoke.sh` | Starts an isolated stack (project `freeflow-smoke`, fresh volumes), runs a curl flow (healthz, register, login, project, class, PNG upload, annotate, export x3, then a dataset version built by the worker service and exported x3) and tears it down. `--keep` leaves it running. |
 | `health.sh` | Read-only: container health from `docker compose ps` plus `GET /healthz`. |
 | `scan.sh` | hadolint, gitleaks, trivy, dockle. |
 | `release-check.sh` | `check-all.sh`, then `scan.sh`, then `stack-smoke.sh`. |

@@ -3,7 +3,8 @@
 # Usage: scripts/stack-smoke.sh [--keep] [-h|--help]
 #   --keep   leave the stack running afterwards (default: always tear down, deleting its volumes)
 # Flow: healthz, register, login, create project, create class, upload a generated PNG, annotate,
-# list images, export (coco, yolo, voc).
+# list images, export (coco, yolo, voc), then a dataset version: create (202), wait for the worker
+# service to build it (resize + augmentation), read it back, export it (coco, yolo, voc), delete it.
 # Uses its own compose project ($FREEFLOW_SMOKE_PROJECT, default "freeflow-smoke") with fresh
 # volumes so it never touches the data of the regular "freeflow" stack. Port 127.0.0.1:8000 must be
 # free. Secrets come from .env and are never printed.
@@ -113,4 +114,27 @@ for fmt in coco yolo voc; do
     || die "export $fmt is not a valid zip"
   ok "export $fmt"
 done
+cfg='{"name":"smoke","splits":{"train":1,"val":0,"test":0,"seed":1},"preprocessing":{"resize":{"mode":"fit_pad","width":32,"height":32}},"augmentation":{"copies_per_image":1,"steps":[{"type":"brightness","limit":0.3,"probability":1}]}}'
+body="$(api 202 POST "/api/projects/$pid/versions" "${json[@]}" "${auth[@]}" -d "$cfg")"
+vid="$(jget "$body" 'd["id"]')"
+[[ "$(jget "$body" 'd["status"]')" == pending ]] || die "new version is not pending: $body"
+ok "create version $vid (202, pending)"
+status=pending
+for _ in $(seq 1 60); do
+  body="$(api 200 GET "/api/versions/$vid" "${auth[@]}")"
+  status="$(jget "$body" 'd["status"]')"
+  [[ "$status" == ready || "$status" == failed ]] && break
+  sleep 2
+done
+[[ "$status" == ready ]] || die "version $vid is $status (see: docker compose logs worker): $body"
+ok "worker built version $vid ($(jget "$body" 'd["stats"]["images"]') images)"
+api 200 GET "/api/versions/$vid/images" "${auth[@]}" >/dev/null
+for fmt in coco yolo voc; do
+  api 200 GET "/api/versions/$vid/export?format=$fmt" "${auth[@]}" >"$work/v-$fmt.zip"
+  python3 -c 'import sys,zipfile; n=zipfile.ZipFile(sys.argv[1]).namelist(); assert any(x.startswith("train/") for x in n), n' "$work/v-$fmt.zip" \
+    || die "version export $fmt has no train/ folder"
+  ok "export version $fmt"
+done
+api 204 DELETE "/api/versions/$vid" "${auth[@]}" >/dev/null
+ok "delete version"
 step "smoke test passed"

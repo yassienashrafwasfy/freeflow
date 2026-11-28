@@ -2,7 +2,7 @@
 
 # Monitoring matrix
 
-What to watch on a FreeFlow deployment (`docker-compose.yml`: `app`, `db`, `minio`). The app
+What to watch on a FreeFlow deployment (`docker-compose.yml`: `app`, `worker`, `db`, `minio`). The app
 exposes **no metrics endpoint and no exporter**, and nothing is published except the app on
 localhost (`127.0.0.1:8000:8000`); every signal below comes from `/healthz`, Docker, the database
 itself, or structured logs. Status **derived** means the value is read from this repository;
@@ -24,6 +24,16 @@ Severity: **P1** page now (users blocked or data at risk), **P2** act the same d
 | Event-loop lag | Not exported by the app | Optional: run `scripts/profile.sh` bench; in production rely on p95 latency of cheap routes (`healthz`) | `healthz` p95 > 100 ms while CPU is idle suggests blocked loop (argon2 and export ZIP run in threads since the perf pass) | P3 | R3 | recommended |
 | Export memory | Container RSS (`docker stats --no-stream app`) | Sample while exports run | RSS growth proportional to project size: the ZIP is built in memory (`_build_zip`); alert at 80 % of the container memory limit | P2 | R4 | derived from `backend/perf/REPORT.md` |
 | Upload errors | 422 on `upload_images` in access log | Count by status | Sustained 422 means clients send non-images; 5xx means S3 problems (see MinIO) | P3 | R6 | recommended |
+
+## Version worker (`worker`, same image, `python -m freeflow.worker`)
+
+| Signal | Source | How to collect | Threshold / alert | Sev | Runbook | Status |
+|---|---|---|---|---|---|---|
+| Worker alive | Docker healthcheck on `worker`: `/tmp/worker.alive` touched every 5 s (every 15s, timeout 3s, 3 retries, start period 20s) | `docker compose ps --format json` (field `Health`) | `unhealthy`, or restart count increasing | P1 | R13 | derived |
+| Queue depth and age | Table `jobs` | `SELECT status, count(*), min(created_at) FROM jobs WHERE status IN ('queued','running') GROUP BY status;` | Oldest `queued` job older than 10 min while the worker is healthy | P2 | R13 | recommended |
+| Stuck or crashed builds | `jobs.heartbeat_at` of running jobs (visibility timeout 120 s) | `SELECT id, version_id, attempts, now()-heartbeat_at FROM jobs WHERE status='running';` | Heartbeat older than the visibility timeout means the worker died; the job is retried automatically | P2 | R13 | derived |
+| Failed versions | `dataset_versions.status = 'failed'`, `error` column, `jobs.last_error` | `SELECT id, project_id, error FROM dataset_versions WHERE status='failed';` | Any new failure | P2 | R13 | recommended |
+| Worker memory | Container limit (`mem_limit` in `docker-compose.yml`) | `docker stats --no-stream` | `OOMKilled=true`: lower `FREEFLOW_VERSION_MAX_SOURCE_PIXELS` or `FREEFLOW_WORKER_BATCH_SIZE` | P1 | R13 | derived |
 
 ## Connection pool (SQLAlchemy, inside `app`)
 
@@ -53,7 +63,7 @@ Severity: **P1** page now (users blocked or data at risk), **P2** act the same d
 | Server info / drives | `mc admin info local` | `docker compose exec minio /usr/bin/mc admin info local` (the container sets `MC_HOST_local`) | Any drive offline | P1 | R6 | recommended |
 | Bucket usage | `mc du local/<bucket>` | `docker compose exec minio /usr/bin/mc du local/$FREEFLOW_S3_BUCKET` | Volume `miniodata` > 80 % of host disk | P2 | R10 | recommended |
 | S3 errors seen by the app | App logs (botocore exceptions), 5xx on `upload_images`, `get_image_content`, `export_project` | Same log pipeline as the app | Any sustained 5xx on those routes | P1 | R6 | recommended |
-| Orphans | Objects in the bucket without an `images.storage_key` row (left by a failed request) | Periodic compare of `mc ls --recursive` with `SELECT storage_key FROM images` | Count > 0 and growing | P3 | R6 | recommended |
+| Orphans | Objects in the bucket without an `images.storage_key` or `version_images.storage_key` row (left by a failed request or a killed worker) | Periodic compare of `mc ls --recursive` with `SELECT storage_key FROM images UNION SELECT storage_key FROM version_images` | Count > 0 and growing | P3 | R6 | recommended |
 
 ## Frontend (static SPA served by the app)
 
@@ -87,3 +97,4 @@ Severity: **P1** page now (users blocked or data at risk), **P2** act the same d
 - **R10 Disk filling.** Prune unused images/volumes carefully (`docker system df`), grow the volume, delete unused projects (cascades remove rows but S3 objects remain until cleaned).
 - **R11 Vulnerability findings.** Rebuild the image on a patched base (`docker compose build --pull app`), re-run `scripts/scan.sh`, update lockfiles (`scripts/export-requirements.sh`, `npm audit fix`).
 - **R12 Unexpected exposure.** Compare `docker compose ps` with `docker-compose.yml`; the stack must publish only `127.0.0.1:8000`. Put TLS and any public access on a reverse proxy in front.
+- **R13 Worker down, stuck or failing.** `docker compose logs --tail=200 worker`; the worker needs the app healthy first (the app runs the migrations). A killed worker leaves its job `running` until the visibility timeout, then another claim resumes from the last committed batch; after 3 failed attempts the version becomes `failed` with its error and the partial outputs are deleted. To retry a failed version, create a new version. The worker handles SIGTERM by handing its job back, so `docker compose stop worker` is safe (it has a 60 s grace period).
