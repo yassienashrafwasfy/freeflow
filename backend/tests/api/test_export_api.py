@@ -5,6 +5,7 @@ import zipfile
 import httpx
 
 from tests.api.test_images_api import setup_project, upload
+from tests.conftest import png_bytes
 
 
 async def labelled(client: httpx.AsyncClient, auth: dict[str, str]) -> int:
@@ -90,3 +91,52 @@ async def test_annotation_order_and_ids_are_stable(
     assert [a["x"] for a in got.json()] == [float(i) for i in range(30)]
     ids = [a["id"] for a in got.json()]
     assert ids == sorted(ids)
+
+
+async def test_export_keeps_images_that_share_a_filename(
+    client: httpx.AsyncClient, auth: dict[str, str]
+) -> None:
+    pid, cid = await setup_project(client, auth)
+    files = [
+        ("files", ("a.png", png_bytes(200, 100, "red"), "image/png")),
+        ("files", ("a.png", png_bytes(200, 100, "blue"), "image/png")),
+    ]
+    imgs = (
+        await client.post(f"/api/projects/{pid}/images", files=files, headers=auth)
+    ).json()
+    for n, img in enumerate(imgs):
+        await client.put(
+            f"/api/images/{img['id']}/annotations",
+            json=[{"class_id": cid, "x": 10 * (n + 1), "y": 5, "w": 20, "h": 10}],
+            headers=auth,
+        )
+
+    coco = unzip(
+        (
+            await client.get(f"/api/projects/{pid}/export?format=coco", headers=auth)
+        ).content
+    )
+    assert sorted(n for n in coco.namelist() if n.startswith("images/")) == [
+        "images/a-2.png",
+        "images/a.png",
+    ]
+    meta = json.loads(coco.read("annotations.json"))
+    assert [i["file_name"] for i in meta["images"]] == ["a.png", "a-2.png"]
+    assert [a["bbox"][0] for a in meta["annotations"]] == [10, 20]
+    assert coco.read("images/a.png") == png_bytes(200, 100, "red")
+    assert coco.read("images/a-2.png") == png_bytes(200, 100, "blue")
+
+    yolo = unzip(
+        (
+            await client.get(f"/api/projects/{pid}/export?format=yolo", headers=auth)
+        ).content
+    )
+    assert yolo.read("labels/a.txt") != yolo.read("labels/a-2.txt")
+    assert {"labels/a.txt", "labels/a-2.txt"} <= set(yolo.namelist())
+
+    voc = unzip(
+        (
+            await client.get(f"/api/projects/{pid}/export?format=voc", headers=auth)
+        ).content
+    )
+    assert "<filename>a-2.png</filename>" in voc.read("annotations/a-2.xml").decode()

@@ -1,8 +1,16 @@
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+)
 
 MAX_BOXES_PER_IMAGE = 5000
+MAX_UPLOAD_BATCH = 100  # files per presign / complete call
 INT32_MAX = 2**31 - 1
 
 _STRICT_IN = ConfigDict(extra="forbid")
@@ -82,12 +90,118 @@ class ClassOut(BaseModel):
     position: int
 
 
+ThumbnailStatus = Literal["pending", "ready", "failed"]
+# What the browser can draw; the stored type is re-derived from the decoded bytes.
+UploadContentType = Literal[
+    "image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/tiff"
+]
+# No path separators or control characters (and "." / ".." are rejected separately).
+_FILENAME = r"^[^\x00-\x1f\x7f/\\]+$"
+
+
 class ImageOut(BaseModel):
     id: int
     filename: str
     width: int
     height: int
     annotation_count: int = 0
+    thumbnail_status: ThumbnailStatus = "pending"
+    thumbnail_url: str | None = Field(
+        default=None,
+        description=(
+            "Presigned GET URL of the thumbnail (valid `expires_in` seconds of the"
+            " issuing call); null until `thumbnail_status` is `ready`."
+        ),
+    )
+
+
+class ImageUrlsOut(BaseModel):
+    url: str = Field(description="Presigned GET URL of the original image.")
+    thumbnail_url: str | None = Field(
+        default=None, description="Presigned GET URL of the thumbnail, if it exists."
+    )
+    expires_in: int = Field(description="Seconds the URLs stay valid.")
+
+
+class UploadFileIn(BaseModel):
+    model_config = _STRICT_IN
+    filename: str = Field(min_length=1, max_length=255, pattern=_FILENAME)
+    content_type: UploadContentType
+    size: int = Field(ge=1, le=2**40, description="Exact length of the body in bytes.")
+
+    @field_validator("filename")
+    @classmethod
+    def _not_a_dot_name(cls, v: str) -> str:
+        if v in (".", ".."):
+            raise ValueError("not a valid file name")
+        return v
+
+
+class UploadsIn(BaseModel):
+    model_config = _STRICT_IN
+    files: list[UploadFileIn] = Field(min_length=1, max_length=MAX_UPLOAD_BATCH)
+
+
+class PresignedUploadOut(BaseModel):
+    upload_id: int
+    filename: str
+    method: Literal["PUT"] = "PUT"
+    url: str
+    headers: dict[str, str] = Field(
+        description="Send these headers with the PUT, plus exactly `size` bytes."
+    )
+    expires_in: int
+
+
+class UploadsOut(BaseModel):
+    uploads: list[PresignedUploadOut]
+
+
+class CompleteIn(BaseModel):
+    model_config = _STRICT_IN
+    upload_ids: list[Annotated[int, Field(ge=1, le=INT32_MAX)]] = Field(
+        min_length=1, max_length=MAX_UPLOAD_BATCH
+    )
+
+
+class UploadResultOut(BaseModel):
+    upload_id: int
+    filename: str | None = None
+    status: Literal["ready", "duplicate", "failed", "pending"] = Field(
+        description=(
+            "`ready`: the image exists. `duplicate`: its SHA-256 is already in the"
+            " project (see `duplicate_of`), the object was discarded. `failed`:"
+            " rejected for good (see `error`); request a new URL. `pending`: no"
+            " object yet (or storage hiccup); upload and complete again."
+        )
+    )
+    image: ImageOut | None = None
+    duplicate_of: int | None = None
+    error: str | None = None
+
+
+class CompleteOut(BaseModel):
+    results: list[UploadResultOut]
+
+
+class ImportProblemOut(BaseModel):
+    file: str
+    location: str
+    message: str
+
+
+class ImportErrorOut(BaseModel):
+    """422 body when a dataset is rejected: every problem, nothing was imported."""
+
+    detail: list[ImportProblemOut]
+
+
+class ImportOut(BaseModel):
+    images_imported: int
+    annotations_imported: int
+    boxes_clamped: int
+    duplicates: list[str]
+    classes_created: list[str]
 
 
 class AnnotationIn(BaseModel):

@@ -17,6 +17,8 @@ import { initialState, reducer, type LBox } from "./labelState";
 import { drawScene } from "./render";
 
 export const AUTOSAVE_MS = 400;
+export const THUMB_POLL_MS = 2000;
+export const THUMB_POLL_LIMIT = 30;
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -59,7 +61,7 @@ export function useLabeler(project: ProjectT, canvasRef: RefObject<HTMLCanvasEle
   const load = useCallback((id: number) => {
     let p = cache.current.get(id);
     if (!p) {
-      p = api.imageBlobUrl(id).then(loadImage);
+      p = api.imageUrl(id).then(loadImage);
       cache.current.set(id, p);
       // a failed load must not be cached forever
       p.catch(() => cache.current.delete(id));
@@ -249,14 +251,44 @@ export function useLabeler(project: ProjectT, canvasRef: RefObject<HTMLCanvasEle
     redraw();
   };
 
-  const upload = (files: File[]) => {
-    if (!files.length) return;
-    fire(
-      api.upload(project.id, files).then((added) => {
-        setImages((all) => [...all, ...added]);
-      }),
-    );
-  };
+  const addImages = useCallback((added: ImageT[]) => {
+    setImages((all) => [...all, ...added]);
+  }, []);
+
+  // Thumbnails are made in the background: while some are pending, look again every few seconds
+  // (at most THUMB_POLL_LIMIT times) and take over only the thumbnail fields.
+  const thumbsPending = images.some((im) => im.thumbnail_status === "pending");
+  const polls = useRef(0);
+  useEffect(() => {
+    if (!thumbsPending) {
+      polls.current = 0;
+      return;
+    }
+    if (polls.current >= THUMB_POLL_LIMIT) return;
+    const t = setTimeout(() => {
+      polls.current += 1;
+      fire(
+        api.images(project.id).then((fresh) => {
+          const byId = new Map(fresh.map((im) => [im.id, im]));
+          setImages((all) =>
+            all.map((im) => {
+              const f = byId.get(im.id);
+              return f && f.thumbnail_status !== im.thumbnail_status
+                ? {
+                    ...im,
+                    thumbnail_status: f.thumbnail_status,
+                    thumbnail_url: f.thumbnail_url ?? null,
+                  }
+                : im;
+            }),
+          );
+        }),
+      );
+    }, THUMB_POLL_MS);
+    return () => {
+      clearTimeout(t);
+    };
+  }, [images, thumbsPending, project.id, fire]);
 
   const addClass = async (name: string): Promise<boolean> => {
     try {
@@ -280,7 +312,7 @@ export function useLabeler(project: ProjectT, canvasRef: RefObject<HTMLCanvasEle
     selectClass: (classId: number) => {
       dispatch({ type: "setActiveClass", classId });
     },
-    upload,
+    addImages,
     addClass,
     onMouseDown,
     onMouseMove,

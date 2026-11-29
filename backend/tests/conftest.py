@@ -17,6 +17,10 @@ from freeflow.config import Settings
 from freeflow.main import create_app
 from freeflow.storage import MemoryStorage
 
+# The thumbnail/cleanup worker would race with assertions (and query counters): tests
+# drive it explicitly. ``Settings(background_jobs=True)`` turns it on where wanted.
+os.environ["FREEFLOW_BACKGROUND_JOBS"] = "false"
+
 PG_HOST = "localhost:5433"
 ADMIN_DB = "freeflow"
 TEST_DB = f"postgresql+asyncpg://freeflow:freeflow@{PG_HOST}/{ADMIN_DB}"
@@ -63,6 +67,35 @@ async def app(db_url: str) -> AsyncIterator[FastAPI]:
     async with app.router.lifespan_context(app):
         await app.state.db.reset()
         yield app
+
+
+class FakeS3:
+    """What the browser would talk to: S3 for URLs presigned by ``MemoryStorage``."""
+
+    def __init__(self, storage: MemoryStorage) -> None:
+        self.storage = storage
+        self.http = httpx.AsyncClient(
+            transport=httpx.MockTransport(self._handle), timeout=5
+        )
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        r = self.storage.serve(
+            request.method, str(request.url), dict(request.headers), request.content
+        )
+        return httpx.Response(r.status, headers=r.headers, content=r.body)
+
+    async def put(self, url: str, data: bytes, headers: dict[str, str]) -> int:
+        return (await self.http.put(url, content=data, headers=headers)).status_code
+
+    async def get(self, url: str) -> httpx.Response:
+        return await self.http.get(url)
+
+
+@pytest.fixture
+async def fake_s3(app: FastAPI) -> AsyncIterator[FakeS3]:
+    s3 = FakeS3(app.state.storage)
+    yield s3
+    await s3.http.aclose()
 
 
 @pytest.fixture
@@ -127,10 +160,52 @@ async def other_auth(make_user: MakeUser) -> dict[str, str]:
     return await make_user("o@t.co")
 
 
-def png_bytes(width: int = 200, height: int = 100) -> bytes:
+def png_bytes(width: int = 200, height: int = 100, color: str = "white") -> bytes:
     buf = io.BytesIO()
-    Image.new("RGB", (width, height), "white").save(buf, format="PNG")
+    Image.new("RGB", (width, height), color).save(buf, format="PNG")
     return buf.getvalue()
 
 
-pytest_plugins = ["tests.bdd.steps"]
+def image_bytes(
+    fmt: str = "PNG",
+    size: tuple[int, int] = (200, 100),
+    mode: str = "RGB",
+    color: object = "white",
+    **save: Any,
+) -> bytes:
+    buf = io.BytesIO()
+    Image.new(mode, size, color).save(buf, format=fmt, **save)  # type: ignore[arg-type]
+    return buf.getvalue()
+
+
+async def presigned_upload(
+    client: httpx.AsyncClient,
+    s3: FakeS3,
+    auth: dict[str, str],
+    pid: int,
+    files: list[tuple[str, bytes]],
+    content_type: str = "image/png",
+) -> httpx.Response:
+    """The whole browser flow: presign, PUT every file to fake S3, complete."""
+    r = await client.post(
+        f"/api/projects/{pid}/uploads",
+        json={
+            "files": [
+                {"filename": n, "content_type": content_type, "size": len(d)}
+                for n, d in files
+            ]
+        },
+        headers=auth,
+    )
+    assert r.status_code == 201, r.text
+    uploads = r.json()["uploads"]
+    for u, (_, data) in zip(uploads, files, strict=True):
+        assert await s3.put(u["url"], data, u["headers"]) == 200
+    return await client.post(
+        f"/api/projects/{pid}/uploads/complete",
+        json={"upload_ids": [u["upload_id"] for u in uploads]},
+        headers=auth,
+    )
+
+
+pytest_plugins = ["tests.bdd.steps", "tests.bdd.steps_uploads"]

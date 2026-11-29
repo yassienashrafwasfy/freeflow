@@ -68,4 +68,6 @@ export const img = (id: number, filename = `img${String(id)}.png`, count = 0): I
   width: 200,
   height: 100,
   annotation_count: count,
+  thumbnail_status: "ready",
+  thumbnail_url: null,
 });

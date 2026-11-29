@@ -24,7 +24,11 @@ Feature: Per-user privacy
       | list the project's classes   |
       | list the project's images    |
       | download the image           |
+      | get the image's download URLs |
+      | request upload URLs          |
+      | complete uploads             |
       | read the annotations         |
       | overwrite the annotations    |
       | export the project           |
+      | import a dataset             |
       | add a class                  |

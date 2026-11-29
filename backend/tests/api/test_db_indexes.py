@@ -19,6 +19,11 @@ EXPECTED_INDEXES = {
         ["project_id", "position"],
     ),
     "ix_images_project_id_id": ("images", ["project_id", "id"]),
+    "ix_images_project_id_content_hash": ("images", ["project_id", "content_hash"]),
+    "ix_images_thumbnail_pending": ("images", ["id"]),
+    "ix_image_uploads_project_id_state": ("image_uploads", ["project_id", "state"]),
+    "ix_image_uploads_created_at_id": ("image_uploads", ["created_at", "id"]),
+    "ix_image_uploads_image_id": ("image_uploads", ["image_id"]),
     "ix_annotations_image_id_id": ("annotations", ["image_id", "id"]),
     "ix_annotations_class_id": ("annotations", ["class_id"]),
 }

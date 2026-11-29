@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { api, type ProjectT } from "../lib/api";
 import { useLabeler } from "../lib/useLabeler";
+import { BulkUpload } from "./BulkUpload";
+import "./Labeler.css";
 
 const EXPORT_FORMATS = ["coco", "yolo", "voc"] as const;
 
@@ -39,15 +41,7 @@ export function Labeler({ project, onExit }: { project: ProjectT; onExit: () => 
         <button type="button" onClick={onExit}>
           ← Projects
         </button>
-        <input
-          type="file"
-          multiple
-          accept="image/*"
-          aria-label="upload"
-          onChange={(e) => {
-            lb.upload(Array.from(e.target.files ?? []));
-          }}
-        />
+        <BulkUpload projectId={project.id} onAdded={lb.addImages} />
         {lb.images.map((im, i) => (
           <button
             type="button"
@@ -57,7 +51,12 @@ export function Labeler({ project, onExit }: { project: ProjectT; onExit: () => 
               lb.goTo(i);
             }}
           >
-            <span>{im.filename}</span>
+            {im.thumbnail_url ? (
+              <img className="thumb-img" src={im.thumbnail_url} alt="" loading="lazy" />
+            ) : (
+              <span className="thumb-blank" />
+            )}
+            <span className="thumb-name">{im.filename}</span>
             <span>{im.annotation_count || ""}</span>
           </button>
         ))}

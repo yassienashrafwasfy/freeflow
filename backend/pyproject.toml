@@ -17,6 +17,8 @@ dependencies = [
   "python-multipart>=0.0.9",
   "pillow>=10.3",
   "email-validator>=2.3.0",
+  "pyyaml>=6",
+  "defusedxml>=0.7",
 ]
 
 [dependency-groups]
@@ -37,8 +39,8 @@ dev = [
   "scalene>=2.4.0",
   "openapi-spec-validator>=0.9.0",
   "schemathesis>=4.33.1",
-  "pyyaml>=6",
   "types-pyyaml>=6",
+  "types-defusedxml>=0.7.0.20260504",
 ]
 
 [build-system]
@@ -91,6 +93,8 @@ markers = [
   "labeling: manual labeling scenarios",
   "privacy: per-user isolation scenarios",
   "export: COCO/YOLO/VOC export scenarios",
+  "importing: COCO/YOLO/VOC zip import scenarios",
+  "uploads: presigned direct uploads, download URLs and thumbnails scenarios",
 ]
 
 [tool.coverage.run]
@@ -100,5 +104,7 @@ source = ["freeflow"]
 
 [tool.mutmut]
 paths_to_mutate = ["src/freeflow/"]
+# Alembic revisions are DDL, verified against the models by tests/api/test_migrations.py.
+do_not_mutate = ["src/freeflow/migrations/*"]
 tests_dir = ["tests/"]
 pytest_add_cli_args = ["--no-cov", "-p", "no:cacheprovider", "-p", "no:xdist", "--ignore=tests/bdd", "--ignore=tests/tools"]

@@ -28,6 +28,7 @@ from freeflow.storage import MemoryStorage
 from tests.conftest import PASSWORD, TEST_SECRET, worker_db_url
 
 _UPLOAD = "POST /api/projects/{project_id}/images"
+_IMPORT = "POST /api/projects/{project_id}/import"
 _APP = create_app(
     Settings(database_url=worker_db_url(), jwt_secret=TEST_SECRET), MemoryStorage()
 )
@@ -81,7 +82,7 @@ def test_api_conforms_to_spec(case: schemathesis.Case[Any]) -> None:
     # Starlette's 405 ``Allow`` lists only one of several same-path routes
     # (framework behaviour), so allow_header_conformance is excluded.
     excluded = [allow_header_conformance]
-    if case.operation.label == _UPLOAD:
-        # "valid" per the spec is any file, but the app (rightly) wants an image.
+    if case.operation.label in (_UPLOAD, _IMPORT):
+        # "valid" per the spec is any file, but the app (rightly) wants an image / zip.
         excluded.append(positive_data_acceptance)
     case.call_and_validate(excluded_checks=excluded)

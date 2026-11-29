@@ -77,6 +77,21 @@
         "title": "AnnotationOut",
         "type": "object"
       },
+      "Body_import_project": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "Dataset zip (images + annotations)",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_project",
+        "type": "object"
+      },
       "Body_upload_images": {
         "properties": {
           "files": {
@@ -150,6 +165,43 @@
           "position"
         ],
         "title": "ClassOut",
+        "type": "object"
+      },
+      "CompleteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "upload_ids": {
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Upload Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "upload_ids"
+        ],
+        "title": "CompleteIn",
+        "type": "object"
+      },
+      "CompleteOut": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/UploadResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "CompleteOut",
         "type": "object"
       },
       "Credentials": {
@@ -234,6 +286,28 @@
             "title": "Id",
             "type": "integer"
           },
+          "thumbnail_status": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Thumbnail Status",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presigned GET URL of the thumbnail (valid `expires_in` seconds of the issuing call); null until `thumbnail_status` is `ready`.",
+            "title": "Thumbnail Url"
+          },
           "width": {
             "title": "Width",
             "type": "integer"
@@ -246,6 +320,160 @@
           "height"
         ],
         "title": "ImageOut",
+        "type": "object"
+      },
+      "ImageUrlsOut": {
+        "properties": {
+          "expires_in": {
+            "description": "Seconds the URLs stay valid.",
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presigned GET URL of the thumbnail, if it exists.",
+            "title": "Thumbnail Url"
+          },
+          "url": {
+            "description": "Presigned GET URL of the original image.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_in"
+        ],
+        "title": "ImageUrlsOut",
+        "type": "object"
+      },
+      "ImportErrorOut": {
+        "description": "422 body when a dataset is rejected: every problem, nothing was imported.",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ImportProblemOut"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ImportErrorOut",
+        "type": "object"
+      },
+      "ImportOut": {
+        "properties": {
+          "annotations_imported": {
+            "title": "Annotations Imported",
+            "type": "integer"
+          },
+          "boxes_clamped": {
+            "title": "Boxes Clamped",
+            "type": "integer"
+          },
+          "classes_created": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes Created",
+            "type": "array"
+          },
+          "duplicates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Duplicates",
+            "type": "array"
+          },
+          "images_imported": {
+            "title": "Images Imported",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "images_imported",
+          "annotations_imported",
+          "boxes_clamped",
+          "duplicates",
+          "classes_created"
+        ],
+        "title": "ImportOut",
+        "type": "object"
+      },
+      "ImportProblemOut": {
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "location",
+          "message"
+        ],
+        "title": "ImportProblemOut",
+        "type": "object"
+      },
+      "PresignedUploadOut": {
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Send these headers with the PUT, plus exactly `size` bytes.",
+            "title": "Headers",
+            "type": "object"
+          },
+          "method": {
+            "const": "PUT",
+            "default": "PUT",
+            "title": "Method",
+            "type": "string"
+          },
+          "upload_id": {
+            "title": "Upload Id",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_id",
+          "filename",
+          "url",
+          "headers",
+          "expires_in"
+        ],
+        "title": "PresignedUploadOut",
         "type": "object"
       },
       "ProjectIn": {
@@ -299,6 +527,147 @@
           "access_token"
         ],
         "title": "TokenOut",
+        "type": "object"
+      },
+      "UploadFileIn": {
+        "additionalProperties": false,
+        "properties": {
+          "content_type": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp",
+              "image/gif",
+              "image/bmp",
+              "image/tiff"
+            ],
+            "title": "Content Type",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f/\\\\]+$",
+            "title": "Filename",
+            "type": "string"
+          },
+          "size": {
+            "description": "Exact length of the body in bytes.",
+            "maximum": 1099511627776.0,
+            "minimum": 1.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filename",
+          "content_type",
+          "size"
+        ],
+        "title": "UploadFileIn",
+        "type": "object"
+      },
+      "UploadResultOut": {
+        "properties": {
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "description": "`ready`: the image exists. `duplicate`: its SHA-256 is already in the project (see `duplicate_of`), the object was discarded. `failed`: rejected for good (see `error`); request a new URL. `pending`: no object yet (or storage hiccup); upload and complete again.",
+            "enum": [
+              "ready",
+              "duplicate",
+              "failed",
+              "pending"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "upload_id": {
+            "title": "Upload Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upload_id",
+          "status"
+        ],
+        "title": "UploadResultOut",
+        "type": "object"
+      },
+      "UploadsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/UploadFileIn"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "UploadsIn",
+        "type": "object"
+      },
+      "UploadsOut": {
+        "properties": {
+          "uploads": {
+            "items": {
+              "$ref": "#/components/schemas/PresignedUploadOut"
+            },
+            "title": "Uploads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "uploads"
+        ],
+        "title": "UploadsOut",
         "type": "object"
       },
       "UserOut": {
@@ -474,7 +843,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -571,7 +940,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "409": {
             "content": {
@@ -725,7 +1094,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -779,6 +1148,8 @@
     },
     "/api/images/{image_id}/content": {
       "get": {
+        "deprecated": true,
+        "description": "Streams the bytes through the API. Kept for non-browser clients and as a fallback; the web UI uses presigned URLs (`GET /images/{image_id}/url`), which do not load this process.",
         "operationId": "get_image_content",
         "parameters": [
           {
@@ -841,7 +1212,77 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Download the original image bytes",
+        "summary": "Download the original image bytes (fallback)",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/api/images/{image_id}/url": {
+      "get": {
+        "description": "Presigned GET URLs the browser can use directly against object storage (no Authorization header, no bytes through this API). They expire after `expires_in` seconds.",
+        "operationId": "get_image_urls",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Image Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageUrlsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get short-lived download URLs of an image and its thumbnail",
         "tags": [
           "images"
         ]
@@ -917,7 +1358,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -1067,7 +1508,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -1288,6 +1729,7 @@
     },
     "/api/projects/{project_id}/images": {
       "get": {
+        "description": "Each image carries a presigned `thumbnail_url` (null until its thumbnail is `ready`). The URL expires after `FREEFLOW_PRESIGN_GET_TTL` seconds (default 3600): list again, or ask `GET /images/{image_id}/url`, to renew it.",
         "operationId": "list_images",
         "parameters": [
           {
@@ -1359,6 +1801,7 @@
         ]
       },
       "post": {
+        "description": "Simple upload through the API, for a few small files and scripts. For many or large files use `POST /projects/{project_id}/uploads` (presigned, straight to object storage).",
         "operationId": "upload_images",
         "parameters": [
           {
@@ -1406,7 +1849,7 @@
                 }
               }
             },
-            "description": "Undecodable request body, or uploaded file is not a valid image"
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
           },
           "401": {
             "content": {
@@ -1445,6 +1888,327 @@
           }
         ],
         "summary": "Upload images (multipart)",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/import": {
+      "post": {
+        "operationId": "import_project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "enum": [
+                "coco",
+                "yolo",
+                "voc"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_project"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Upload exceeds a configured size or entry limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ImportErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorOut"
+                    }
+                  ],
+                  "title": "Response 422 Import Project"
+                }
+              }
+            },
+            "description": "Invalid query/body, or the dataset has problems: the body lists every one (file, location, message) and nothing was imported"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Import a COCO, YOLO or VOC zip",
+        "tags": [
+          "import"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/uploads": {
+      "post": {
+        "description": "Declare up to 100 files (name, type, exact size) and receive one presigned PUT URL per file. `PUT` each file's bytes to its `url` with the returned headers (the length and type are signed, storage refuses anything else), then call `POST /projects/{project_id}/uploads/complete`. Nothing is an image of the project until `complete` has verified it; unfinished uploads are removed after `FREEFLOW_UPLOAD_TTL` seconds.",
+        "operationId": "create_uploads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflicts with an existing resource"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Upload exceeds a configured size or entry limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get presigned URLs to upload images straight to object storage",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/uploads/complete": {
+      "post": {
+        "description": "For each upload id: the object must exist with the declared size and decode as an image. Verified files become images (thumbnails are generated in the background); a file whose SHA-256 is already in the project is skipped and reported as `duplicate`. The answer is a per-file report, so one bad file does not fail the others. Calling again with the same ids is safe: finished uploads return their recorded result, `pending` ones are checked again.",
+        "operationId": "complete_uploads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Verify finished direct uploads and turn them into images",
         "tags": [
           "images"
         ]

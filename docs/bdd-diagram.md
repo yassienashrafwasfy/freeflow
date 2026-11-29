@@ -88,7 +88,7 @@ flowchart LR
 
 ### Dataset export (`backend/tests/bdd/features/export.feature`)
 
-4 scenarios.
+5 scenarios.
 
 ```mermaid
 flowchart LR
@@ -109,6 +109,10 @@ flowchart LR
     s2_4 --> s2_4g["Given: I am logged in as ann@x.co (+5 more)"]
     s2_4g --> s2_4w["When: I export the project as bogus"]
     s2_4w --> s2_4t["Then: the response status is 422"]
+    F2 --> s2_5["Images that share a filename are both exported"]
+    s2_5 --> s2_5g["Given: I am logged in as ann@x.co (+6 more)"]
+    s2_5g --> s2_5w["When: I export the project as coco"]
+    s2_5w --> s2_5t["Then: the archive contains images/a.png, images/a-2.png, images/b.png (+1 more)"]
 ```
 
 ### Uploading images (`backend/tests/bdd/features/images.feature`)
@@ -128,33 +132,74 @@ flowchart LR
     s3_2w --> s3_2t["Then: the response status is 400 (+2 more)"]
 ```
 
+### Dataset import (`backend/tests/bdd/features/import.feature`)
+
+8 scenarios.
+
+```mermaid
+flowchart LR
+    F4(["Dataset import"])
+    F4 --> s4_1["COCO archives import in every supported layout (outline)"]
+    s4_1 --> s4_1g["Given: I am logged in as ann@x.co (+1 more)"]
+    s4_1g --> s4_1w["When: I import the layout sample dataset as coco"]
+    s4_1w --> s4_1t["Then: the response status is 201 (+3 more)"]
+    F4 --> s4_2["YOLO archives import in every supported layout (outline)"]
+    s4_2 --> s4_2g["Given: I am logged in as ann@x.co (+1 more)"]
+    s4_2g --> s4_2w["When: I import the layout sample dataset as yolo"]
+    s4_2w --> s4_2t["Then: the response status is 201 (+3 more)"]
+    F4 --> s4_3["Pascal VOC archives import in every supported layout (outline)"]
+    s4_3 --> s4_3g["Given: I am logged in as ann@x.co (+1 more)"]
+    s4_3g --> s4_3w["When: I import the layout sample dataset as voc"]
+    s4_3w --> s4_3t["Then: the response status is 201 (+3 more)"]
+    F4 --> s4_4["Export, import and export again gives the same files (outline)"]
+    s4_4 --> s4_4g["Given: I am logged in as ann@x.co (+2 more)"]
+    s4_4g --> s4_4w["When: I copy the project into a new project Copy through a format export..."]
+    s4_4w --> s4_4t["Then: the two exports contain identical files"]
+    F4 --> s4_5["Existing classes are reused and new ones appended"]
+    s4_5 --> s4_5g["Given: I am logged in as ann@x.co (+2 more)"]
+    s4_5g --> s4_5w["When: I import the yolo-exporter sample dataset as yolo"]
+    s4_5w --> s4_5t["Then: the import created the classes cat (+1 more)"]
+    F4 --> s4_6["Images already in the project are skipped as duplicates"]
+    s4_6 --> s4_6g["Given: I am logged in as ann@x.co (+2 more)"]
+    s4_6g --> s4_6w["When: I import the yolo-exporter sample dataset as yolo"]
+    s4_6w --> s4_6t["Then: the response status is 201 (+3 more)"]
+    F4 --> s4_7["Invalid datasets are rejected whole, with every problem l..."]
+    s4_7 --> s4_7g["Given: I am logged in as ann@x.co (+1 more)"]
+    s4_7g --> s4_7w["When: I import a YOLO archive with several invalid labels"]
+    s4_7w --> s4_7t["Then: the response status is 422 (+5 more)"]
+    F4 --> s4_8["Boxes partly outside the image are clamped and counted"]
+    s4_8 --> s4_8g["Given: I am logged in as ann@x.co (+1 more)"]
+    s4_8g --> s4_8w["When: I import a YOLO archive with a box spilling over the image edge"]
+    s4_8w --> s4_8t["Then: the response status is 201 (+3 more)"]
+```
+
 ### Manual labeling (`backend/tests/bdd/features/labeling.feature`)
 
 5 scenarios.
 
 ```mermaid
 flowchart LR
-    F4(["Manual labeling"])
-    F4 --> s4_1["Drawing a box stores it"]
-    s4_1 --> s4_1g["Given: I am logged in as ann@x.co (+3 more)"]
-    s4_1g --> s4_1w["When: I draw a cat box at 20,10 sized 100x50"]
-    s4_1w --> s4_1t["Then: the response status is 200 (+3 more)"]
-    F4 --> s4_2["Saving again replaces the previous annotations"]
-    s4_2 --> s4_2g["Given: I am logged in as ann@x.co (+4 more)"]
-    s4_2g --> s4_2w["When: I save these boxes (+1 more)"]
-    s4_2w --> s4_2t["Then: the image has 2 annotations (+1 more)"]
-    F4 --> s4_3["Boxes sticking out of the image are clamped"]
-    s4_3 --> s4_3g["Given: I am logged in as ann@x.co (+3 more)"]
-    s4_3g --> s4_3w["When: I draw a cat box at -10,-10 sized 50x50 (+1 more)"]
-    s4_3w --> s4_3t["Then: the first annotation is the box 0,0 sized 40x40 (+1 more)"]
-    F4 --> s4_4["Degenerate or outside boxes are rejected (outline)"]
-    s4_4 --> s4_4g["Given: I am logged in as ann@x.co (+3 more)"]
-    s4_4g --> s4_4w["When: I draw a cat box at x , y sized w x h"]
-    s4_4w --> s4_4t["Then: the response status is 422"]
-    F4 --> s4_5["Unknown classes are rejected"]
-    s4_5 --> s4_5g["Given: I am logged in as ann@x.co (+3 more)"]
-    s4_5g --> s4_5w["When: I draw a box with an unknown class"]
-    s4_5w --> s4_5t["Then: the response status is 422 (+2 more)"]
+    F5(["Manual labeling"])
+    F5 --> s5_1["Drawing a box stores it"]
+    s5_1 --> s5_1g["Given: I am logged in as ann@x.co (+3 more)"]
+    s5_1g --> s5_1w["When: I draw a cat box at 20,10 sized 100x50"]
+    s5_1w --> s5_1t["Then: the response status is 200 (+3 more)"]
+    F5 --> s5_2["Saving again replaces the previous annotations"]
+    s5_2 --> s5_2g["Given: I am logged in as ann@x.co (+4 more)"]
+    s5_2g --> s5_2w["When: I save these boxes (+1 more)"]
+    s5_2w --> s5_2t["Then: the image has 2 annotations (+1 more)"]
+    F5 --> s5_3["Boxes sticking out of the image are clamped"]
+    s5_3 --> s5_3g["Given: I am logged in as ann@x.co (+3 more)"]
+    s5_3g --> s5_3w["When: I draw a cat box at -10,-10 sized 50x50 (+1 more)"]
+    s5_3w --> s5_3t["Then: the first annotation is the box 0,0 sized 40x40 (+1 more)"]
+    F5 --> s5_4["Degenerate or outside boxes are rejected (outline)"]
+    s5_4 --> s5_4g["Given: I am logged in as ann@x.co (+3 more)"]
+    s5_4g --> s5_4w["When: I draw a cat box at x , y sized w x h"]
+    s5_4w --> s5_4t["Then: the response status is 422"]
+    F5 --> s5_5["Unknown classes are rejected"]
+    s5_5 --> s5_5g["Given: I am logged in as ann@x.co (+3 more)"]
+    s5_5g --> s5_5w["When: I draw a box with an unknown class"]
+    s5_5w --> s5_5t["Then: the response status is 422 (+2 more)"]
 ```
 
 ### Per-user privacy (`backend/tests/bdd/features/privacy.feature`)
@@ -163,14 +208,14 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    F5(["Per-user privacy"])
-    F5 --> s5_1["Other users do not see my projects"]
-    s5_1 --> s5_1g["Given: a registered user eve@x.co (+4 more)"]
-    s5_1g --> s5_1t["Then: eve@x.co sees no projects (+1 more)"]
-    F5 --> s5_2["Other users cannot touch my resources (outline)"]
-    s5_2 --> s5_2g["Given: a registered user eve@x.co (+4 more)"]
-    s5_2g --> s5_2w["When: eve@x.co tries to action"]
-    s5_2w --> s5_2t["Then: the response status is 404"]
+    F6(["Per-user privacy"])
+    F6 --> s6_1["Other users do not see my projects"]
+    s6_1 --> s6_1g["Given: a registered user eve@x.co (+4 more)"]
+    s6_1g --> s6_1t["Then: eve@x.co sees no projects (+1 more)"]
+    F6 --> s6_2["Other users cannot touch my resources (outline)"]
+    s6_2 --> s6_2g["Given: a registered user eve@x.co (+4 more)"]
+    s6_2g --> s6_2w["When: eve@x.co tries to action"]
+    s6_2w --> s6_2t["Then: the response status is 404"]
 ```
 
 ### Projects and label classes (`backend/tests/bdd/features/projects.feature`)
@@ -179,57 +224,121 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    F6(["Projects and label classes"])
-    F6 --> s6_1["Classes get hotkeys in creation order"]
-    s6_1 --> s6_1g["Given: I am logged in as ann@x.co (+1 more)"]
-    s6_1g --> s6_1w["When: I add the class cat (+2 more)"]
-    s6_1w --> s6_1t["Then: the classes in order are cat, dog, bird (+2 more)"]
-    F6 --> s6_2["Duplicate class names are rejected"]
-    s6_2 --> s6_2g["Given: I am logged in as ann@x.co (+2 more)"]
-    s6_2g --> s6_2w["When: I add the class cat"]
-    s6_2w --> s6_2t["Then: the response status is 409 (+1 more)"]
-    F6 --> s6_3["Deleting a class compacts the hotkeys"]
-    s6_3 --> s6_3g["Given: I am logged in as ann@x.co (+2 more)"]
-    s6_3g --> s6_3w["When: I delete the class dog"]
-    s6_3w --> s6_3t["Then: the response status is 204 (+3 more)"]
-    F6 --> s6_4["Deleting the last class leaves the others untouched"]
-    s6_4 --> s6_4g["Given: I am logged in as ann@x.co (+2 more)"]
-    s6_4g --> s6_4w["When: I delete the class dog"]
-    s6_4w --> s6_4t["Then: the class cat has hotkey position 0"]
+    F7(["Projects and label classes"])
+    F7 --> s7_1["Classes get hotkeys in creation order"]
+    s7_1 --> s7_1g["Given: I am logged in as ann@x.co (+1 more)"]
+    s7_1g --> s7_1w["When: I add the class cat (+2 more)"]
+    s7_1w --> s7_1t["Then: the classes in order are cat, dog, bird (+2 more)"]
+    F7 --> s7_2["Duplicate class names are rejected"]
+    s7_2 --> s7_2g["Given: I am logged in as ann@x.co (+2 more)"]
+    s7_2g --> s7_2w["When: I add the class cat"]
+    s7_2w --> s7_2t["Then: the response status is 409 (+1 more)"]
+    F7 --> s7_3["Deleting a class compacts the hotkeys"]
+    s7_3 --> s7_3g["Given: I am logged in as ann@x.co (+2 more)"]
+    s7_3g --> s7_3w["When: I delete the class dog"]
+    s7_3w --> s7_3t["Then: the response status is 204 (+3 more)"]
+    F7 --> s7_4["Deleting the last class leaves the others untouched"]
+    s7_4 --> s7_4g["Given: I am logged in as ann@x.co (+2 more)"]
+    s7_4g --> s7_4w["When: I delete the class dog"]
+    s7_4w --> s7_4t["Then: the class cat has hotkey position 0"]
+```
+
+### Direct uploads, download URLs and thumbnails (`backend/tests/bdd/features/uploads.feature`)
+
+10 scenarios.
+
+```mermaid
+flowchart LR
+    F8(["Direct uploads, download URLs and thumbnails"])
+    F8 --> s8_1["Files are uploaded straight to storage and then verified"]
+    s8_1 --> s8_1g["Given: I am logged in as ann@x.co (+2 more)"]
+    s8_1g --> s8_1w["When: I request upload URLs for the prepared files (+2 more)"]
+    s8_1w --> s8_1t["Then: the response status is 201 (+6 more)"]
+    F8 --> s8_2["Upload requests that break the rules are refused (outline)"]
+    s8_2 --> s8_2g["Given: I am logged in as ann@x.co (+1 more)"]
+    s8_2g --> s8_2w["When: I request an upload URL for name of type type and size bytes"]
+    s8_2w --> s8_2t["Then: the response status is status (+1 more)"]
+    F8 --> s8_3["Storage refuses a body that is not what was announced"]
+    s8_3 --> s8_3g["Given: I am logged in as ann@x.co (+2 more)"]
+    s8_3g --> s8_3w["When: I request upload URLs for the prepared files"]
+    s8_3w --> s8_3t["Then: sending cat.png with one extra byte is refused with 403 (+1 more)"]
+    F8 --> s8_4["A broken file does not fail the others"]
+    s8_4 --> s8_4g["Given: I am logged in as ann@x.co (+3 more)"]
+    s8_4g --> s8_4w["When: I request upload URLs for the prepared files (+2 more)"]
+    s8_4w --> s8_4t["Then: the report says cat.png is ready (+2 more)"]
+    F8 --> s8_5["A file that is already in the project is skipped and repo..."]
+    s8_5 --> s8_5g["Given: I am logged in as ann@x.co (+4 more)"]
+    s8_5g --> s8_5w["When: I request upload URLs for the prepared files (+2 more)"]
+    s8_5w --> s8_5t["Then: the report says copy.png is a duplicate of cat.png (+1 more)"]
+    F8 --> s8_6["Completing before the bytes arrived is pending, then works"]
+    s8_6 --> s8_6g["Given: I am logged in as ann@x.co (+2 more)"]
+    s8_6g --> s8_6w["When: I request upload URLs for the prepared files (+3 more)"]
+    s8_6w --> s8_6t["Then: the report says cat.png is pending (+2 more)"]
+    F8 --> s8_7["Completing twice is safe"]
+    s8_7 --> s8_7g["Given: I am logged in as ann@x.co (+3 more)"]
+    s8_7g --> s8_7w["When: I complete the uploads"]
+    s8_7w --> s8_7t["Then: the response status is 200 (+3 more)"]
+    F8 --> s8_8["An image is downloaded from its presigned URL"]
+    s8_8 --> s8_8g["Given: I am logged in as ann@x.co (+2 more)"]
+    s8_8g --> s8_8w["When: I ask for the download URLs of a.png"]
+    s8_8w --> s8_8t["Then: the response status is 200 (+2 more)"]
+    F8 --> s8_9["Every image gets a thumbnail no larger than 256 pixels"]
+    s8_9 --> s8_9g["Given: I am logged in as ann@x.co (+3 more)"]
+    s8_9g --> s8_9w["When: the thumbnails are generated"]
+    s8_9w --> s8_9t["Then: the image list shows a thumbnail for wide.png (+1 more)"]
+    F8 --> s8_10["A thumbnail that cannot be made does not break the image"]
+    s8_10 --> s8_10g["Given: I am logged in as ann@x.co (+3 more)"]
+    s8_10g --> s8_10w["When: the thumbnails are generated"]
+    s8_10w --> s8_10t["Then: the image list shows no thumbnail for a.png (+2 more)"]
 ```
 
 ### Labeling in the browser (`frontend/tests/features/labeling.feature`)
 
-7 scenarios.
+11 scenarios.
 
 ```mermaid
 flowchart LR
-    F7(["Labeling in the browser"])
-    F7 --> s7_1["Logging in lists my projects"]
-    s7_1 --> s7_1g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
-    s7_1g --> s7_1w["When: I log in as ann@x.co with password password1"]
-    s7_1w --> s7_1t["Then: I see the project Pets"]
-    F7 --> s7_2["A wrong password shows an error"]
-    s7_2 --> s7_2g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
-    s7_2g --> s7_2w["When: I log in as ann@x.co with password wrongwrong"]
-    s7_2w --> s7_2t["Then: I see the error 401"]
-    F7 --> s7_3["Creating a project"]
-    s7_3 --> s7_3g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
-    s7_3g --> s7_3w["When: I create the project Birds"]
-    s7_3w --> s7_3t["Then: I see the project Birds"]
-    F7 --> s7_4["Adding a class gives it the next hotkey"]
-    s7_4 --> s7_4g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
-    s7_4g --> s7_4w["When: I add the class bird"]
-    s7_4w --> s7_4t["Then: I see the class 3. bird"]
-    F7 --> s7_5["Uploading an image"]
-    s7_5 --> s7_5g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
-    s7_5g --> s7_5w["When: I upload the image b.png"]
-    s7_5w --> s7_5t["Then: the image list shows b.png"]
-    F7 --> s7_6["Drawing a box with a class hotkey is autosaved"]
-    s7_6 --> s7_6g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
-    s7_6g --> s7_6w["When: I press the key 2 (+1 more)"]
-    s7_6w --> s7_6t["Then: the image a.png is saved with a dog box at 10,10 sized 30x20"]
-    F7 --> s7_7["Export links are offered for every format"]
-    s7_7 --> s7_7g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
-    s7_7g --> s7_7t["Then: I see the export links coco, yolo, voc"]
+    F9(["Labeling in the browser"])
+    F9 --> s9_1["Logging in lists my projects"]
+    s9_1 --> s9_1g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
+    s9_1g --> s9_1w["When: I log in as ann@x.co with password password1"]
+    s9_1w --> s9_1t["Then: I see the project Pets"]
+    F9 --> s9_2["A wrong password shows an error"]
+    s9_2 --> s9_2g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
+    s9_2g --> s9_2w["When: I log in as ann@x.co with password wrongwrong"]
+    s9_2w --> s9_2t["Then: I see the error 401"]
+    F9 --> s9_3["Creating a project"]
+    s9_3 --> s9_3g["Given: the server knows the user ann@x.co with password password1 (+3 more)"]
+    s9_3g --> s9_3w["When: I create the project Birds"]
+    s9_3w --> s9_3t["Then: I see the project Birds"]
+    F9 --> s9_4["Adding a class gives it the next hotkey"]
+    s9_4 --> s9_4g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_4g --> s9_4w["When: I add the class bird"]
+    s9_4w --> s9_4t["Then: I see the class 3. bird"]
+    F9 --> s9_5["Uploading an image"]
+    s9_5 --> s9_5g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_5g --> s9_5w["When: I upload the image b.png"]
+    s9_5w --> s9_5t["Then: the image list shows b.png"]
+    F9 --> s9_6["Uploading several images shows a result for each"]
+    s9_6 --> s9_6g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_6g --> s9_6w["When: I upload the images b.png, c.png"]
+    s9_6w --> s9_6t["Then: the image list shows b.png, c.png (+1 more)"]
+    F9 --> s9_7["An image that is already in the project is reported as sk..."]
+    s9_7 --> s9_7g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_7g --> s9_7w["When: I upload the image a.png"]
+    s9_7w --> s9_7t["Then: the upload list says a.png is skipped (+1 more)"]
+    F9 --> s9_8["A file that is not an image is refused before anything is..."]
+    s9_8 --> s9_8g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_8g --> s9_8w["When: I upload the file notes.txt of type text/plain"]
+    s9_8w --> s9_8t["Then: the upload list says notes.txt is failed (+1 more)"]
+    F9 --> s9_9["The image list shows thumbnails"]
+    s9_9 --> s9_9g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_9g --> s9_9t["Then: the image list shows a thumbnail for a.png"]
+    F9 --> s9_10["Drawing a box with a class hotkey is autosaved"]
+    s9_10 --> s9_10g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_10g --> s9_10w["When: I press the key 2 (+1 more)"]
+    s9_10w --> s9_10t["Then: the image a.png is saved with a dog box at 10,10 sized 30x20"]
+    F9 --> s9_11["Export links are offered for every format"]
+    s9_11 --> s9_11g["Given: the server knows the user ann@x.co with password password1 (+4 more)"]
+    s9_11g --> s9_11t["Then: I see the export links coco, yolo, voc"]
 ```

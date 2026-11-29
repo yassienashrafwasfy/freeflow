@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from typing import Any
 
 from pytest_bdd import given, parsers, then, when
 
 from tests.bdd.world import World
 from tests.conftest import PASSWORD, png_bytes
+from tests.fixtures.datasets import LAYOUTS, zip_bytes
 
 # --- auth ---------------------------------------------------------------
 
@@ -263,6 +266,23 @@ def intruder(world: World, email: str, what: str) -> None:
         "list the project's classes": ("GET", f"/api/projects/{pid}/classes", {}),
         "list the project's images": ("GET", f"/api/projects/{pid}/images", {}),
         "download the image": ("GET", f"/api/images/{iid}/content", {}),
+        "get the image's download URLs": ("GET", f"/api/images/{iid}/url", {}),
+        "request upload URLs": (
+            "POST",
+            f"/api/projects/{pid}/uploads",
+            {
+                "json": {
+                    "files": [
+                        {"filename": "x.png", "content_type": "image/png", "size": 9}
+                    ]
+                }
+            },
+        ),
+        "complete uploads": (
+            "POST",
+            f"/api/projects/{pid}/uploads/complete",
+            {"json": {"upload_ids": [1]}},
+        ),
         "read the annotations": ("GET", f"/api/images/{iid}/annotations", {}),
         "overwrite the annotations": (
             "PUT",
@@ -270,6 +290,11 @@ def intruder(world: World, email: str, what: str) -> None:
             {"json": []},
         ),
         "export the project": ("GET", f"/api/projects/{pid}/export?format=coco", {}),
+        "import a dataset": (
+            "POST",
+            f"/api/projects/{pid}/import?format=yolo",
+            {"files": {"file": ("d.zip", LAYOUTS[0].zip, "application/zip")}},
+        ),
         "add a class": (
             "POST",
             f"/api/projects/{pid}/classes",
@@ -332,3 +357,125 @@ def coco_cats(world: World, names: str) -> None:
     assert [c["name"] for c in coco["categories"]] == [
         n.strip() for n in names.split(",")
     ]
+
+
+# --- import -----------------------------------------------------------------------
+
+
+def _import(world: World, fmt: str, data: bytes) -> None:
+    world.call(
+        "POST",
+        f"/api/projects/{world.project_id}/import?format={fmt}",
+        files={"file": ("dataset.zip", data, "application/zip")},
+    )
+
+
+@given(parsers.parse('I import the "{layout}" sample dataset as "{fmt}"'))
+@when(parsers.parse('I import the "{layout}" sample dataset as "{fmt}"'))
+def import_sample(world: World, layout: str, fmt: str) -> None:
+    _import(world, fmt, next(x for x in LAYOUTS if x.id == layout).zip)
+
+
+@when("I import a YOLO archive with several invalid labels")
+def import_invalid(world: World) -> None:
+    label = "0 0.5 0.5 0.2 0.2\n7 0.5 0.5 0.2 0.2\n0 0.5 0.5 0 0.2"
+    _import(
+        world,
+        "yolo",
+        zip_bytes(
+            {
+                "classes.txt": b"cat\ndog\n",
+                "images/a.png": png_bytes(200, 100),
+                "labels/a.txt": label.encode(),
+                "labels/ghost.txt": b"0 0.5 0.5 0.2 0.2",
+            }
+        ),
+    )
+
+
+@when("I import a YOLO archive with a box spilling over the image edge")
+def import_spilling(world: World) -> None:
+    _import(
+        world,
+        "yolo",
+        zip_bytes(
+            {
+                "classes.txt": b"cat\n",
+                "images/a.png": png_bytes(200, 100),
+                "labels/a.txt": b"0 0.05 0.05 0.3 0.3",
+            }
+        ),
+    )
+    imported = world.resp
+    world.call("GET", f"/api/projects/{world.project_id}/images")
+    world.last_image = world.resp.json()[0]["id"]
+    world.resp = imported  # later steps assert on the import response
+
+
+@when(
+    parsers.parse(
+        'I copy the project into a new project "{name}"'
+        ' through a "{fmt}" export and import'
+    )
+)
+def round_trip(world: World, name: str, fmt: str) -> None:
+    export = f"/api/projects/{{}}/export?format={fmt}"
+    first = world.call("GET", export.format(world.project_id)).content
+    world.call("POST", "/api/projects", json={"name": name})
+    world.project_id = world.resp.json()["id"]
+    _import(world, fmt, first)
+    assert world.resp.status_code == 201, world.resp.text
+    second = world.call("GET", export.format(world.project_id)).content
+    world.exports = (first, second)
+
+
+def _files(data: bytes) -> dict[str, bytes]:
+    z = zipfile.ZipFile(io.BytesIO(data))
+    return {n: z.read(n) for n in z.namelist()}
+
+
+@then("the two exports contain identical files")
+def exports_match(world: World) -> None:
+    first, second = (_files(d) for d in world.exports)
+    assert first and first == second
+
+
+@then(
+    parsers.parse(
+        "the import reports {i:d} images, {a:d} annotations and {c:d} clamped boxes"
+    )
+)
+def import_report(world: World, i: int, a: int, c: int) -> None:
+    body = world.resp.json()
+    got = (body["images_imported"], body["annotations_imported"], body["boxes_clamped"])
+    assert got == (i, a, c), body
+
+
+@then(parsers.parse("the import skipped {n:d} duplicate images"))
+def import_duplicates(world: World, n: int) -> None:
+    assert len(world.resp.json()["duplicates"]) == n
+
+
+@then(parsers.parse('the import created the classes "{names}"'))
+def import_classes(world: World, names: str) -> None:
+    assert world.resp.json()["classes_created"] == [n.strip() for n in names.split(",")]
+
+
+@then("the project has no classes")
+def no_classes(world: World) -> None:
+    list_classes(world)
+    assert world.resp.json() == []
+
+
+@then(parsers.parse('the problems include "{text}" in "{file}" at "{location}"'))
+def problem_listed(world: World, text: str, file: str, location: str) -> None:
+    items = world.resp.json()["detail"]
+    assert any(
+        text in i["message"] and i["file"] == file and i["location"] == location
+        for i in items
+    ), items
+
+
+@then(parsers.parse('the problems include "{text}" in "{file}"'))
+def problem_listed_for_file(world: World, text: str, file: str) -> None:
+    problem_listed(world, text, file, "")

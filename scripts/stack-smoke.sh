@@ -3,10 +3,12 @@
 # Usage: scripts/stack-smoke.sh [--keep] [-h|--help]
 #   --keep   leave the stack running afterwards (default: always tear down, deleting its volumes)
 # Flow: healthz, register, login, create project, create class, upload a generated PNG, annotate,
-# list images, export (coco, yolo, voc).
+# list images, then the object-storage path through the real MinIO: CORS preflight, presigned PUT
+# (and a refused tampered PUT), complete, duplicate detection, background thumbnail, presigned
+# download of the original and the thumbnail, then export (coco, yolo, voc).
 # Uses its own compose project ($FREEFLOW_SMOKE_PROJECT, default "freeflow-smoke") with fresh
-# volumes so it never touches the data of the regular "freeflow" stack. Port 127.0.0.1:8000 must be
-# free. Secrets come from .env and are never printed.
+# volumes so it never touches the data of the regular "freeflow" stack. Ports 127.0.0.1:8000 and
+# 127.0.0.1:9000 must be free. Secrets come from .env and are never printed.
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -25,6 +27,9 @@ export FREEFLOW_STACK_PROJECT="${FREEFLOW_SMOKE_PROJECT:-freeflow-smoke}"
 base="http://127.0.0.1:8000"
 if curl -fsS --max-time 2 "$base/healthz" >/dev/null 2>&1; then
   die "something already answers on $base (stop it first, e.g. scripts/stack-down.sh)"
+fi
+if curl -sS --max-time 2 -o /dev/null "http://127.0.0.1:9000/" 2>/dev/null; then
+  die "something already answers on 127.0.0.1:9000 (object storage port; stop it first)"
 fi
 
 work="$(mktemp -d)"
@@ -79,21 +84,25 @@ body="$(api 201 POST "/api/projects/$pid/classes" "${json[@]}" "${auth[@]}" -d '
 cid="$(jget "$body" 'd["id"]')"
 ok "create class $cid"
 
-python3 - "$work/img.png" <<'PY'
+# png <path> <width> <height> <blue>: a small gradient PNG, different bytes per <blue>
+png() {
+  python3 - "$@" <<'PY'
 import struct, sys, zlib
 
 def chunk(tag: bytes, data: bytes) -> bytes:
     body = tag + data
     return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
 
-w, h = 64, 48
+path, w, h, blue = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 rows = b"".join(
-    b"\x00" + b"".join(bytes([(x * 4) % 256, (y * 5) % 256, 128]) for x in range(w)) for y in range(h)
+    b"\x00" + b"".join(bytes([(x * 4) % 256, (y * 5) % 256, blue]) for x in range(w)) for y in range(h)
 )
 png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
 png += chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
-open(sys.argv[1], "wb").write(png)
+open(path, "wb").write(png)
 PY
+}
+png "$work/img.png" 64 48 128
 body="$(api 201 POST "/api/projects/$pid/images" "${auth[@]}" -F "files=@$work/img.png;type=image/png")"
 iid="$(jget "$body" 'd[0]["id"]')"
 [[ "$(jget "$body" 'd[0]["width"]')" == 64 ]] || die "unexpected image size: $body"
@@ -106,6 +115,101 @@ ok "annotate"
 body="$(api 200 GET "/api/projects/$pid/images" "${auth[@]}")"
 [[ "$(jget "$body" 'd[0]["annotation_count"]')" == 1 ]] || die "annotation_count wrong: $body"
 ok "list images (annotation_count=1)"
+
+# ---- object storage: presigned upload, complete, thumbnail, presigned download ----
+step "object storage flow (MinIO on 127.0.0.1:9000)"
+png "$work/big.png" 640 480 30
+size="$(stat -c %s "$work/big.png")"
+spec="$(python3 -c 'import json,sys; print(json.dumps({"files":[{"filename":"big.png","content_type":"image/png","size":int(sys.argv[1])}]}))' "$size")"
+body="$(api 201 POST "/api/projects/$pid/uploads" "${json[@]}" "${auth[@]}" -d "$spec")"
+put_url="$(jget "$body" 'd["uploads"][0]["url"]')"
+upload_id="$(jget "$body" 'd["uploads"][0]["upload_id"]')"
+[[ "$put_url" == http://127.0.0.1:9000/* ]] || die "presigned URL is not on the public endpoint: ${put_url%%\?*}"
+ok "presign (URL host is the public endpoint)"
+
+# CORS preflight: the browser asks storage whether the app's origin may PUT
+hdr="$(curl -sS -D - -o /dev/null -X OPTIONS "$put_url" -H "Origin: $base" \
+  -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: content-type' | tr -d '\r')"
+grep -qi "^HTTP/[0-9.]* 2" <<<"$hdr" || die "preflight not answered with 2xx: $(head -n1 <<<"$hdr")"
+grep -qi "^access-control-allow-origin: $base$" <<<"$hdr" || die "preflight does not allow origin $base"
+grep -qi '^access-control-allow-methods:.*PUT' <<<"$hdr" || die "preflight does not allow PUT"
+ok "CORS preflight allows $base to PUT"
+hdr="$(curl -sS -D - -o /dev/null -X OPTIONS "$put_url" -H 'Origin: http://evil.example' \
+  -H 'Access-Control-Request-Method: PUT' | tr -d '\r')"
+if grep -qi '^access-control-allow-origin: \(\*\|http://evil.example\)' <<<"$hdr"; then
+  die "preflight allows a foreign origin"
+fi
+ok "CORS preflight refuses a foreign origin"
+
+# storage enforces what was announced: one extra byte, or another type, is refused
+{ cat "$work/big.png"; printf 'x'; } >"$work/big-plus.png"
+code="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT "$put_url" -H 'Content-Type: image/png' --data-binary "@$work/big-plus.png")"
+[[ "$code" == 403 ]] || die "PUT with a wrong size answered HTTP $code (expected 403)"
+code="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT "$put_url" -H 'Content-Type: text/html' --data-binary "@$work/big.png")"
+[[ "$code" == 403 ]] || die "PUT with a wrong type answered HTTP $code (expected 403)"
+code="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT "${put_url%%\?*}" -H 'Content-Type: image/png' --data-binary "@$work/big.png")"
+[[ "$code" == 403 ]] || die "unsigned PUT answered HTTP $code (expected 403)"
+ok "tampered and unsigned PUTs are refused (403)"
+
+# complete before the bytes arrived: pending, nothing created
+cbody="{\"upload_ids\": [$upload_id]}"
+body="$(api 200 POST "/api/projects/$pid/uploads/complete" "${json[@]}" "${auth[@]}" -d "$cbody")"
+[[ "$(jget "$body" 'd["results"][0]["status"]')" == pending ]] || die "expected pending: $body"
+ok "complete before the PUT is pending"
+
+code="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT "$put_url" -H 'Content-Type: image/png' --data-binary "@$work/big.png")"
+[[ "$code" == 200 ]] || die "presigned PUT answered HTTP $code (expected 200)"
+ok "presigned PUT of $size bytes"
+body="$(api 200 POST "/api/projects/$pid/uploads/complete" "${json[@]}" "${auth[@]}" -d "$cbody")"
+[[ "$(jget "$body" 'd["results"][0]["status"]')" == ready ]] || die "expected ready: $body"
+[[ "$(jget "$body" 'd["results"][0]["image"]["width"]')" == 640 ]] || die "wrong dimensions: $body"
+big_id="$(jget "$body" 'd["results"][0]["image"]["id"]')"
+ok "complete -> image $big_id (640x480)"
+body="$(api 200 POST "/api/projects/$pid/uploads/complete" "${json[@]}" "${auth[@]}" -d "$cbody")"
+[[ "$(jget "$body" 'd["results"][0]["image"]["id"]')" == "$big_id" ]] || die "retry created another image: $body"
+ok "complete is idempotent"
+
+# the same bytes again are reported as a duplicate and no second image appears
+body="$(api 201 POST "/api/projects/$pid/uploads" "${json[@]}" "${auth[@]}" -d "$spec")"
+dup_url="$(jget "$body" 'd["uploads"][0]["url"]')"
+dup_id="$(jget "$body" 'd["uploads"][0]["upload_id"]')"
+curl -fsS -o /dev/null -X PUT "$dup_url" -H 'Content-Type: image/png' --data-binary "@$work/big.png"
+body="$(api 200 POST "/api/projects/$pid/uploads/complete" "${json[@]}" "${auth[@]}" -d "{\"upload_ids\": [$dup_id]}")"
+[[ "$(jget "$body" 'd["results"][0]["status"]')" == duplicate ]] || die "expected duplicate: $body"
+[[ "$(jget "$body" 'd["results"][0]["duplicate_of"]')" == "$big_id" ]] || die "wrong duplicate_of: $body"
+ok "same bytes again -> duplicate of $big_id"
+
+# the in-process worker makes the thumbnail shortly after
+thumb=""
+for _ in $(seq 1 30); do
+  body="$(api 200 GET "/api/projects/$pid/images" "${auth[@]}")"
+  thumb="$(jget "$body" '[i["thumbnail_url"] for i in d if i["id"] == '"$big_id"'][0] or ""')"
+  [[ -n "$thumb" ]] && break
+  sleep 1
+done
+[[ -n "$thumb" ]] || die "no thumbnail after 30 s: $body"
+curl -fsS -D "$work/thumb.hdr" -o "$work/thumb.webp" "$thumb" || die "thumbnail download failed"
+grep -qi '^content-type: image/webp' "$work/thumb.hdr" || die "thumbnail is not image/webp"
+[[ "$(head -c 4 "$work/thumb.webp")" == RIFF && "$(tail -c +9 "$work/thumb.webp" | head -c 4)" == WEBP ]] \
+  || die "thumbnail is not a WebP file"
+(( $(stat -c %s "$work/thumb.webp") < size )) || die "thumbnail is not smaller than the original"
+ok "thumbnail ready, presigned GET returns a WebP ($(stat -c %s "$work/thumb.webp") bytes)"
+
+# presigned download of the original is byte-identical; it is not served without a signature
+body="$(api 200 GET "/api/images/$big_id/url" "${auth[@]}")"
+orig="$(jget "$body" 'd["url"]')"
+curl -fsS -o "$work/back.png" "$orig" || die "original download failed"
+cmp -s "$work/big.png" "$work/back.png" || die "downloaded original differs from the upload"
+code="$(curl -sS -o /dev/null -w '%{http_code}' "${orig%%\?*}")"
+[[ "$code" == 403 ]] || die "unsigned GET answered HTTP $code (expected 403)"
+ok "presigned GET returns the original bytes; unsigned GET is refused"
+
+# another user cannot get URLs for this image
+creds2="$(python3 -c 'import json,sys; print(json.dumps({"email": "other-" + sys.argv[1], "password": sys.argv[2]}))' "$email" "$password")"
+api 201 POST /api/auth/register "${json[@]}" -d "$creds2" >/dev/null
+body="$(api 200 POST /api/auth/login "${json[@]}" -d "$creds2")"
+api 404 GET "/api/images/$big_id/url" -H "Authorization: Bearer $(jget "$body" 'd["access_token"]')" >/dev/null
+ok "another user gets 404 for the image URL"
 
 for fmt in coco yolo voc; do
   api 200 GET "/api/projects/$pid/export?format=$fmt" "${auth[@]}" >"$work/$fmt.zip"

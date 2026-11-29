@@ -1,4 +1,4 @@
-import type { AnnT, ClassT, ImageT, ProjectT } from "../src/lib/api";
+import type { AnnT, ClassT, ImageT, ProjectT, UploadResultT, UploadSpecT } from "../src/lib/api";
 
 /** In-memory stand-in for the backend, used by the BDD suite instead of hand-written mocks. */
 export const server = {
@@ -35,10 +35,22 @@ export function addProject(name: string, classNames: string[]): ProjectT {
 }
 
 export function addImage(pid: number, filename: string, width: number, height: number): ImageT {
-  const im = { id: id(), filename, width, height, annotation_count: 0 };
+  const iid = id();
+  const im: ImageT = {
+    id: iid,
+    filename,
+    width,
+    height,
+    annotation_count: 0,
+    thumbnail_status: "ready",
+    thumbnail_url: `http://fake-s3.test/thumbs/${String(iid)}.webp`,
+  };
   server.images.get(pid)?.push(im);
   return im;
 }
+
+/** Upload sessions the fake "storage" knows about: upload id -> file name. */
+const sessions = new Map<number, string>();
 
 export const fakeApi = {
   login: (email: string, password: string) =>
@@ -59,13 +71,39 @@ export const fakeApi = {
     return Promise.resolve(c);
   },
   images: (pid: number) => Promise.resolve([...(server.images.get(pid) ?? [])]),
-  upload: (pid: number, files: File[]) =>
-    Promise.resolve(files.map((f) => addImage(pid, f.name, 200, 100))),
+  presignUploads: (_pid: number, files: UploadSpecT[]) =>
+    Promise.resolve(
+      files.map((f) => {
+        const upload_id = id();
+        sessions.set(upload_id, f.filename);
+        return {
+          upload_id,
+          filename: f.filename,
+          method: "PUT" as const,
+          url: `http://fake-s3.test/up/${String(upload_id)}`,
+          headers: { "Content-Type": f.content_type },
+          expires_in: 900,
+        };
+      }),
+    ),
+  putObject: (_target: unknown, _file: File, onProgress: (fraction: number) => void) => {
+    onProgress(0.5);
+    return Promise.resolve();
+  },
+  completeUploads: (pid: number, uploadIds: number[]) =>
+    Promise.resolve(
+      uploadIds.map((upload_id): UploadResultT => {
+        const filename = sessions.get(upload_id) ?? "";
+        const twin = server.images.get(pid)?.find((i) => i.filename === filename);
+        if (twin) return { upload_id, filename, status: "duplicate", duplicate_of: twin.id };
+        return { upload_id, filename, status: "ready", image: addImage(pid, filename, 200, 100) };
+      }),
+    ),
   annotations: (iid: number) => Promise.resolve(server.annotations.get(iid) ?? []),
   saveAnnotations: (iid: number, anns: AnnT[]) => {
     server.saved.set(iid, anns);
     return Promise.resolve(anns);
   },
-  imageBlobUrl: () => Promise.resolve("blob:fake"),
+  imageUrl: (iid: number) => Promise.resolve(`http://fake-s3.test/originals/${String(iid)}`),
   exportUrl: (pid: number, fmt: string) => `/api/projects/${String(pid)}/export?format=${fmt}`,
 };

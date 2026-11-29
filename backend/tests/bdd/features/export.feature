@@ -36,3 +36,10 @@ Feature: Dataset export
   Scenario: Unknown formats are rejected
     When I export the project as "bogus"
     Then the response status is 422
+
+  # REQ: REQ-EXP-005
+  Scenario: Images that share a filename are both exported
+    Given the project has an image "a.png" of 200x100
+    When I export the project as "coco"
+    Then the archive contains "images/a.png, images/a-2.png, images/b.png"
+    And the archive file "annotations.json" contains "a-2.png"

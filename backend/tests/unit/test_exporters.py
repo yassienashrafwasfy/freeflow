@@ -7,6 +7,7 @@ from freeflow.domain.export import (
     to_coco,
     to_voc_xml,
     to_yolo_txt,
+    unique_names,
 )
 from freeflow.domain.geometry import Box
 
@@ -130,3 +131,33 @@ def test_voc_returns_text_not_bytes() -> None:
     out = to_voc_xml(IMG)
     assert isinstance(out, str)
     assert out.startswith("<annotation>")
+
+
+def test_unique_names_keeps_unique_input_untouched() -> None:
+    assert unique_names(["a.jpg", "b.png", "a-2.jpg2"]) == [
+        "a.jpg",
+        "b.png",
+        "a-2.jpg2",
+    ]
+    assert unique_names([]) == []
+
+
+def test_unique_names_suffixes_later_duplicates_in_order() -> None:
+    assert unique_names(["a.jpg", "a.jpg", "a.jpg"]) == ["a.jpg", "a-2.jpg", "a-3.jpg"]
+
+
+def test_unique_names_treats_shared_stems_as_clashes() -> None:
+    # labels/a.txt and annotations/a.xml are keyed by stem, so a.png clashes with a.jpg
+    assert unique_names(["a.jpg", "a.png"]) == ["a.jpg", "a-2.png"]
+
+
+def test_unique_names_never_steals_an_existing_name() -> None:
+    assert unique_names(["a.jpg", "a.jpg", "a-2.jpg"]) == [
+        "a.jpg",
+        "a-3.jpg",
+        "a-2.jpg",
+    ]
+
+
+def test_unique_names_without_extension() -> None:
+    assert unique_names(["raw", "raw"]) == ["raw", "raw-2"]

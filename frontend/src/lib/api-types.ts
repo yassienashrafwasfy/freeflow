@@ -80,8 +80,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Download the original image bytes */
+        /**
+         * Download the original image bytes (fallback)
+         * @deprecated
+         * @description Streams the bytes through the API. Kept for non-browser clients and as a fallback; the web UI uses presigned URLs (`GET /images/{image_id}/url`), which do not load this process.
+         */
         get: operations["get_image_content"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/images/{image_id}/url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get short-lived download URLs of an image and its thumbnail
+         * @description Presigned GET URLs the browser can use directly against object storage (no Authorization header, no bytes through this API). They expire after `expires_in` seconds.
+         */
+        get: operations["get_image_urls"];
         put?: never;
         post?: never;
         delete?: never;
@@ -167,11 +191,74 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List a project's images */
+        /**
+         * List a project's images
+         * @description Each image carries a presigned `thumbnail_url` (null until its thumbnail is `ready`). The URL expires after `FREEFLOW_PRESIGN_GET_TTL` seconds (default 3600): list again, or ask `GET /images/{image_id}/url`, to renew it.
+         */
         get: operations["list_images"];
         put?: never;
-        /** Upload images (multipart) */
+        /**
+         * Upload images (multipart)
+         * @description Simple upload through the API, for a few small files and scripts. For many or large files use `POST /projects/{project_id}/uploads` (presigned, straight to object storage).
+         */
         post: operations["upload_images"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a COCO, YOLO or VOC zip */
+        post: operations["import_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get presigned URLs to upload images straight to object storage
+         * @description Declare up to 100 files (name, type, exact size) and receive one presigned PUT URL per file. `PUT` each file's bytes to its `url` with the returned headers (the length and type are signed, storage refuses anything else), then call `POST /projects/{project_id}/uploads/complete`. Nothing is an image of the project until `complete` has verified it; unfinished uploads are removed after `FREEFLOW_UPLOAD_TTL` seconds.
+         */
+        post: operations["create_uploads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/uploads/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify finished direct uploads and turn them into images
+         * @description For each upload id: the object must exist with the declared size and decode as an image. Verified files become images (thumbnails are generated in the background); a file whose SHA-256 is already in the project is skipped and reported as `duplicate`. The answer is a per-file report, so one bad file does not fail the others. Calling again with the same ids is safe: finished uploads return their recorded result, `pending` ones are checked again.
+         */
+        post: operations["complete_uploads"];
         delete?: never;
         options?: never;
         head?: never;
@@ -227,6 +314,14 @@ export interface components {
             /** Y */
             y: number;
         };
+        /** Body_import_project */
+        Body_import_project: {
+            /**
+             * File
+             * @description Dataset zip (images + annotations)
+             */
+            file: string;
+        };
         /** Body_upload_images */
         Body_upload_images: {
             /** Files */
@@ -249,6 +344,16 @@ export interface components {
             name: string;
             /** Position */
             position: number;
+        };
+        /** CompleteIn */
+        CompleteIn: {
+            /** Upload Ids */
+            upload_ids: number[];
+        };
+        /** CompleteOut */
+        CompleteOut: {
+            /** Results */
+            results: components["schemas"]["UploadResultOut"][];
         };
         /** Credentials */
         Credentials: {
@@ -294,8 +399,91 @@ export interface components {
             height: number;
             /** Id */
             id: number;
+            /**
+             * Thumbnail Status
+             * @default pending
+             * @enum {string}
+             */
+            thumbnail_status: "pending" | "ready" | "failed";
+            /**
+             * Thumbnail Url
+             * @description Presigned GET URL of the thumbnail (valid `expires_in` seconds of the issuing call); null until `thumbnail_status` is `ready`.
+             */
+            thumbnail_url?: string | null;
             /** Width */
             width: number;
+        };
+        /** ImageUrlsOut */
+        ImageUrlsOut: {
+            /**
+             * Expires In
+             * @description Seconds the URLs stay valid.
+             */
+            expires_in: number;
+            /**
+             * Thumbnail Url
+             * @description Presigned GET URL of the thumbnail, if it exists.
+             */
+            thumbnail_url?: string | null;
+            /**
+             * Url
+             * @description Presigned GET URL of the original image.
+             */
+            url: string;
+        };
+        /**
+         * ImportErrorOut
+         * @description 422 body when a dataset is rejected: every problem, nothing was imported.
+         */
+        ImportErrorOut: {
+            /** Detail */
+            detail: components["schemas"]["ImportProblemOut"][];
+        };
+        /** ImportOut */
+        ImportOut: {
+            /** Annotations Imported */
+            annotations_imported: number;
+            /** Boxes Clamped */
+            boxes_clamped: number;
+            /** Classes Created */
+            classes_created: string[];
+            /** Duplicates */
+            duplicates: string[];
+            /** Images Imported */
+            images_imported: number;
+        };
+        /** ImportProblemOut */
+        ImportProblemOut: {
+            /** File */
+            file: string;
+            /** Location */
+            location: string;
+            /** Message */
+            message: string;
+        };
+        /** PresignedUploadOut */
+        PresignedUploadOut: {
+            /** Expires In */
+            expires_in: number;
+            /** Filename */
+            filename: string;
+            /**
+             * Headers
+             * @description Send these headers with the PUT, plus exactly `size` bytes.
+             */
+            headers: {
+                [key: string]: string;
+            };
+            /**
+             * Method
+             * @default PUT
+             * @constant
+             */
+            method: "PUT";
+            /** Upload Id */
+            upload_id: number;
+            /** Url */
+            url: string;
         };
         /** ProjectIn */
         ProjectIn: {
@@ -318,6 +506,49 @@ export interface components {
              * @default bearer
              */
             token_type: string;
+        };
+        /** UploadFileIn */
+        UploadFileIn: {
+            /**
+             * Content Type
+             * @enum {string}
+             */
+            content_type: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/bmp" | "image/tiff";
+            /** Filename */
+            filename: string;
+            /**
+             * Size
+             * @description Exact length of the body in bytes.
+             */
+            size: number;
+        };
+        /** UploadResultOut */
+        UploadResultOut: {
+            /** Duplicate Of */
+            duplicate_of?: number | null;
+            /** Error */
+            error?: string | null;
+            /** Filename */
+            filename?: string | null;
+            image?: components["schemas"]["ImageOut"] | null;
+            /**
+             * Status
+             * @description `ready`: the image exists. `duplicate`: its SHA-256 is already in the project (see `duplicate_of`), the object was discarded. `failed`: rejected for good (see `error`); request a new URL. `pending`: no object yet (or storage hiccup); upload and complete again.
+             * @enum {string}
+             */
+            status: "ready" | "duplicate" | "failed" | "pending";
+            /** Upload Id */
+            upload_id: number;
+        };
+        /** UploadsIn */
+        UploadsIn: {
+            /** Files */
+            files: components["schemas"]["UploadFileIn"][];
+        };
+        /** UploadsOut */
+        UploadsOut: {
+            /** Uploads */
+            uploads: components["schemas"]["PresignedUploadOut"][];
         };
         /** UserOut */
         UserOut: {
@@ -396,7 +627,7 @@ export interface operations {
                     "application/json": components["schemas"]["TokenOut"];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -476,7 +707,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserOut"];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -578,7 +809,7 @@ export interface operations {
                     "application/json": components["schemas"]["AnnotationOut"][];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -665,6 +896,55 @@ export interface operations {
             };
         };
     };
+    get_image_urls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageUrlsOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_projects: {
         parameters: {
             query?: never;
@@ -716,7 +996,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectOut"];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -818,7 +1098,7 @@ export interface operations {
                     "application/json": components["schemas"]["ClassOut"];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1039,7 +1319,222 @@ export interface operations {
                     "application/json": components["schemas"]["ImageOut"][];
                 };
             };
-            /** @description Undecodable request body, or uploaded file is not a valid image */
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_project: {
+        parameters: {
+            query: {
+                format: "coco" | "yolo" | "voc";
+            };
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_project"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOut"];
+                };
+            };
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Upload exceeds a configured size or entry limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Invalid query/body, or the dataset has problems: the body lists every one (file, location, message) and nothing was imported */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportErrorOut"] | components["schemas"]["ValidationErrorOut"];
+                };
+            };
+        };
+    };
+    create_uploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadsOut"];
+                };
+            };
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token (or bad credentials) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Resource does not exist or belongs to another user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflicts with an existing resource */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Upload exceeds a configured size or entry limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_uploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompleteOut"];
+                };
+            };
+            /** @description Undecodable request body, or the upload is not a valid image or zip */
             400: {
                 headers: {
                     [name: string]: unknown;

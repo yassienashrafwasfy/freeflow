@@ -1,0 +1,41 @@
+.bulk {
+  display: grid;
+  gap: 6px;
+}
+.bulk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.bulk-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 6px;
+  align-items: center;
+}
+.bulk-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bulk-row progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 4px;
+}
+.bulk-row.ready .bulk-status {
+  color: #7c7;
+}
+.bulk-row.failed .bulk-status,
+.bulk-error {
+  color: #f88;
+}
+.bulk-row.duplicate .bulk-status {
+  color: #cb6;
+}
+.bulk-error {
+  grid-column: 1 / -1;
+}

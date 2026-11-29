@@ -6,6 +6,9 @@ export type ProjectT = Schemas["ProjectOut"];
 export type ClassT = Schemas["ClassOut"];
 export type ImageT = Schemas["ImageOut"];
 export type AnnT = Schemas["AnnotationIn"];
+export type UploadSpecT = Schemas["UploadFileIn"];
+export type PresignedT = Schemas["PresignedUploadOut"];
+export type UploadResultT = Schemas["UploadResultOut"];
 type UserT = Schemas["UserOut"];
 type TokenT = Schemas["TokenOut"];
 
@@ -41,21 +44,51 @@ export const api = {
   addClass: (pid: number, name: string) =>
     call<ClassT>(`/projects/${String(pid)}/classes`, json("POST", { name })),
   images: (pid: number) => call<ImageT[]>(`/projects/${String(pid)}/images`),
-  upload(pid: number, files: File[]): Promise<ImageT[]> {
-    const form = new FormData();
-    files.forEach((f) => {
-      form.append("files", f);
+  async presignUploads(pid: number, files: UploadSpecT[]): Promise<PresignedT[]> {
+    const r = await call<Schemas["UploadsOut"]>(
+      `/projects/${String(pid)}/uploads`,
+      json("POST", { files }),
+    );
+    return r.uploads;
+  },
+  async completeUploads(pid: number, uploadIds: number[]): Promise<UploadResultT[]> {
+    const r = await call<Schemas["CompleteOut"]>(
+      `/projects/${String(pid)}/uploads/complete`,
+      json("POST", { upload_ids: uploadIds }),
+    );
+    return r.results;
+  },
+  /** PUT straight to object storage (no bearer token: the URL itself is the credential). */
+  putObject(
+    target: Pick<PresignedT, "url" | "headers">,
+    file: File,
+    onProgress: (fraction: number) => void,
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", target.url);
+      Object.entries(target.headers).forEach(([name, value]) => {
+        xhr.setRequestHeader(name, value);
+      });
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) onProgress(e.loaded / e.total);
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else reject(new Error(`storage answered ${String(xhr.status)}`));
+      };
+      xhr.onerror = () => {
+        reject(new Error("could not reach storage"));
+      };
+      xhr.send(file);
     });
-    return call<ImageT[]>(`/projects/${String(pid)}/images`, { method: "POST", body: form });
   },
   annotations: (iid: number) => call<AnnT[]>(`/images/${String(iid)}/annotations`),
   saveAnnotations: (iid: number, anns: AnnT[]) =>
     call<AnnT[]>(`/images/${String(iid)}/annotations`, json("PUT", anns)),
-  async imageBlobUrl(iid: number): Promise<string> {
-    const r = await fetch(`/api/images/${String(iid)}/content`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    return URL.createObjectURL(await r.blob());
+  /** A short-lived presigned URL; the browser then loads the bytes straight from storage. */
+  async imageUrl(iid: number): Promise<string> {
+    return (await call<Schemas["ImageUrlsOut"]>(`/images/${String(iid)}/url`)).url;
   },
   exportUrl: (pid: number, fmt: string) => `/api/projects/${String(pid)}/export?format=${fmt}`,
 };

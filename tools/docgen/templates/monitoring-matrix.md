@@ -1,8 +1,8 @@
 # Monitoring matrix
 
 What to watch on a FreeFlow deployment (`docker-compose.yml`: `app`, `db`, `minio`). The app
-exposes **no metrics endpoint and no exporter**, and nothing is published except the app on
-localhost (@@published_ports@@); every signal below comes from `/healthz`, Docker, the database
+exposes **no metrics endpoint and no exporter**, and only loopback ports are published, the app
+and object storage (@@published_ports@@); every signal below comes from `/healthz`, Docker, the database
 itself, or structured logs. Status **derived** means the value is read from this repository;
 **recommended** means a suggestion that needs tooling or configuration outside the repo.
 
@@ -51,6 +51,9 @@ Severity: **P1** page now (users blocked or data at risk), **P2** act the same d
 | Server info / drives | `mc admin info local` | `docker compose exec minio /usr/bin/mc admin info local` (the container sets `MC_HOST_local`) | Any drive offline | P1 | R6 | recommended |
 | Bucket usage | `mc du local/<bucket>` | `docker compose exec minio /usr/bin/mc du local/$FREEFLOW_S3_BUCKET` | Volume `miniodata` > 80 % of host disk | P2 | R10 | recommended |
 | S3 errors seen by the app | App logs (botocore exceptions), 5xx on `upload_images`, `get_image_content`, `export_project` | Same log pipeline as the app | Any sustained 5xx on those routes | P1 | R6 | recommended |
+| Thumbnail backlog | `images.thumbnail_status` | `SELECT count(*) FROM images WHERE thumbnail_status = 'pending';` | Not falling towards 0 within a few minutes of an upload (the in-process worker is stuck or off; `scripts/backfill-thumbnails.sh` drains it by hand) | P3 | R13 | recommended |
+| Failed thumbnails | `images.thumbnail_status` | `SELECT id, filename FROM images WHERE thumbnail_status = 'failed';` | Count > 0 (original missing or undecodable) | P3 | R13 | recommended |
+| Abandoned uploads | `image_uploads` | `SELECT count(*) FROM image_uploads WHERE state <> 'ready' AND created_at < now() - interval '1 day';` | Count > 0 for more than an hour (the cleanup in the worker is not running; `scripts/cleanup-uploads.sh`) | P3 | R13 | recommended |
 | Orphans | Objects in the bucket without an `images.storage_key` row (left by a failed request) | Periodic compare of `mc ls --recursive` with `SELECT storage_key FROM images` | Count > 0 and growing | P3 | R6 | recommended |
 
 ## Frontend (static SPA served by the app)
@@ -69,7 +72,7 @@ Severity: **P1** page now (users blocked or data at risk), **P2** act the same d
 | CPU / memory per container | Docker stats | `docker stats --no-stream` | Memory > 80 % of limit for 5 min; CPU saturated while latency rises | P2 | R4 | recommended |
 | Host disk and inodes | OS | `df -h`, `df -i` on the Docker data root | > 80 % | P2 | R10 | recommended |
 | Image CVEs and secrets | `scripts/scan.sh` (hadolint, gitleaks, trivy, dockle) | Run in CI and before release (`scripts/release-check.sh`) | Any HIGH/CRITICAL fixable CVE | P2 | R11 | derived |
-| Network exposure | `docker compose ps` / `ss -ltnp` | Only `127.0.0.1:8000` may listen; `db` and `minio` sit on the internal network | Any other published port | P1 | R12 | derived |
+| Network exposure | `docker compose ps` / `ss -ltnp` | Only `127.0.0.1:8000` (app) and `127.0.0.1:9000` (object storage, presigned URLs) may listen; `db` has no host port | Any other published port, or either bound to something other than 127.0.0.1 | P1 | R12 | derived |
 
 ## Runbooks
 
@@ -84,4 +87,5 @@ Severity: **P1** page now (users blocked or data at risk), **P2** act the same d
 - **R9 Database performance.** Enable `pg_stat_statements`, run `EXPLAIN (ANALYZE, BUFFERS)` as in `backend/perf/QUERIES.md`, check autovacuum on `annotations`, batch big deletes.
 - **R10 Disk filling.** Prune unused images/volumes carefully (`docker system df`), grow the volume, delete unused projects (cascades remove rows but S3 objects remain until cleaned).
 - **R11 Vulnerability findings.** Rebuild the image on a patched base (`docker compose build --pull app`), re-run `scripts/scan.sh`, update lockfiles (`scripts/export-requirements.sh`, `npm audit fix`).
-- **R12 Unexpected exposure.** Compare `docker compose ps` with `docker-compose.yml`; the stack must publish only `127.0.0.1:8000`. Put TLS and any public access on a reverse proxy in front.
+- **R12 Unexpected exposure.** Compare `docker compose ps` with `docker-compose.yml`; the stack must publish only `127.0.0.1:8000` and `127.0.0.1:9000`. Put TLS and any public access on a reverse proxy in front of both (see `docs/architecture.md`, "Object storage and the network").
+- **R13 Thumbnails or upload cleanup behind.** `docker compose logs app | grep -i thumbnail`; the worker runs inside the app (`FREEFLOW_BACKGROUND_JOBS`). Run `scripts/backfill-thumbnails.sh` to drain the queue now, add `--retry-failed` after fixing files, and `scripts/cleanup-uploads.sh` to collect abandoned uploads. A `failed` thumbnail never affects the image itself.

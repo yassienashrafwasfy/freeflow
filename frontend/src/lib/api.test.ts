@@ -96,15 +96,24 @@ describe("api", () => {
     expect(c.init.body).toBe(JSON.stringify(anns));
   });
 
-  it("uploads files as multipart without a JSON content type", async () => {
-    const calls = mockFetch(201, []);
-    await api.upload(3, [new File(["x"], "a.png"), new File(["y"], "b.png")]);
+  it("asks for presigned upload URLs with the declared files", async () => {
+    const calls = mockFetch(201, { uploads: [{ upload_id: 4 }] });
+    const files = [{ filename: "a.png", content_type: "image/png" as const, size: 3 }];
+    const r = await api.presignUploads(3, files);
     const c = only(calls);
-    expect(c.url).toBe("/api/projects/3/images");
+    expect(c.url).toBe("/api/projects/3/uploads");
     expect(c.init.method).toBe("POST");
-    expect(c.init.body).toBeInstanceOf(FormData);
-    expect((c.init.body as FormData).getAll("files")).toHaveLength(2);
-    expect(c.headers.has("Content-Type")).toBe(false);
+    expect(c.init.body).toBe(JSON.stringify({ files }));
+    expect(r).toEqual([{ upload_id: 4 }]);
+  });
+
+  it("completes uploads by id and returns the per-file report", async () => {
+    const calls = mockFetch(200, { results: [{ upload_id: 4, status: "ready" }] });
+    const r = await api.completeUploads(3, [4, 5]);
+    const c = only(calls);
+    expect(c.url).toBe("/api/projects/3/uploads/complete");
+    expect(c.init.body).toBe(JSON.stringify({ upload_ids: [4, 5] }));
+    expect(r).toEqual([{ upload_id: 4, status: "ready" }]);
   });
 
   it.each([
@@ -133,13 +142,88 @@ describe("api", () => {
     expect(api.exportUrl(4, "coco")).toBe("/api/projects/4/export?format=coco");
   });
 
-  it("builds a blob url for images, authenticated", async () => {
+  it("fetches the presigned url of an image, authenticated", async () => {
     setToken("tok");
-    const calls = mockFetch(200, {});
-    URL.createObjectURL = vi.fn().mockReturnValue("blob:1");
-    expect(await api.imageBlobUrl(9)).toBe("blob:1");
+    const calls = mockFetch(200, { url: "https://s3.test/o/9?sig=1", expires_in: 3600 });
+    expect(await api.imageUrl(9)).toBe("https://s3.test/o/9?sig=1");
     const c = only(calls);
-    expect(c.url).toBe("/api/images/9/content");
+    expect(c.url).toBe("/api/images/9/url");
     expect(c.headers.get("Authorization")).toBe("Bearer tok");
+  });
+});
+
+describe("api.putObject", () => {
+  class FakeXhr {
+    static last: FakeXhr;
+    method = "";
+    url = "";
+    headers: Record<string, string> = {};
+    body: unknown = null;
+    status = 200;
+    upload: { onprogress: ((e: ProgressEvent) => void) | null } = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor() {
+      FakeXhr.last = this;
+    }
+    open(method: string, url: string) {
+      this.method = method;
+      this.url = url;
+    }
+    setRequestHeader(name: string, value: string) {
+      this.headers[name] = value;
+    }
+    send(body: unknown) {
+      this.body = body;
+    }
+  }
+  const file = new File(["abc"], "a.png", { type: "image/png" });
+  const target = { url: "https://s3.test/put/1?sig=x", headers: { "Content-Type": "image/png" } };
+
+  beforeEach(() => {
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  });
+
+  it("PUTs the file with the signed headers and no bearer token", async () => {
+    setToken("tok");
+    const done = api.putObject(target, file, () => undefined);
+    const x = FakeXhr.last;
+    expect([x.method, x.url, x.body]).toEqual(["PUT", target.url, file]);
+    expect(x.headers).toEqual({ "Content-Type": "image/png" });
+    x.onload?.();
+    await expect(done).resolves.toBeUndefined();
+  });
+
+  it("reports progress as a fraction, only when the length is known", async () => {
+    const seen: number[] = [];
+    const done = api.putObject(target, file, (f) => seen.push(f));
+    const x = FakeXhr.last;
+    x.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 4 } as ProgressEvent);
+    x.upload.onprogress?.({ lengthComputable: false, loaded: 2, total: 0 } as ProgressEvent);
+    x.onload?.();
+    await done;
+    expect(seen).toEqual([0.25]);
+  });
+
+  it.each([199, 300, 403, 500])("rejects with the status %i", async (status) => {
+    const done = api.putObject(target, file, () => undefined);
+    FakeXhr.last.status = status;
+    FakeXhr.last.onload?.();
+    await expect(done).rejects.toThrow(`storage answered ${String(status)}`);
+  });
+
+  it("accepts every 2xx status", async () => {
+    for (const status of [200, 204, 299]) {
+      const done = api.putObject(target, file, () => undefined);
+      FakeXhr.last.status = status;
+      FakeXhr.last.onload?.();
+      await expect(done).resolves.toBeUndefined();
+    }
+  });
+
+  it("rejects when storage cannot be reached", async () => {
+    const done = api.putObject(target, file, () => undefined);
+    FakeXhr.last.onerror?.();
+    await expect(done).rejects.toThrow("could not reach storage");
   });
 });
