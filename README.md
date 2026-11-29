@@ -135,7 +135,7 @@ platforms through their official command-line tools:
 | Runner | Hardware | Driven by | Flow |
 |---|---|---|---|
 | **Kaggle** | 2 x NVIDIA T4 | [`kaggle` CLI](https://github.com/Kaggle/kaggle-cli) | `kaggle kernels push` a notebook whose `kernel-metadata.json` enables the GPU accelerator, poll `kaggle kernels status`, collect weights and metrics with `kaggle kernels output` |
-| **Colab** | GPU runtime (T4 on the free tier) | [`colab` CLI](https://github.com/googlecolab/google-colab-cli) | `colab new --gpu …`, `colab install`, `colab exec -f train.py`, `colab download` the weights, `colab stop` |
+| **Colab** | GPU runtime | [`colab` CLI](https://github.com/googlecolab/google-colab-cli) | `colab new --gpu …`, `colab install`, `colab exec -f train.py`, `colab download` the weights, `colab stop` |
 
 Intended shape:
 
