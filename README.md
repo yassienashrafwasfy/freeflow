@@ -50,8 +50,8 @@ Early and moving. Be honest about what is and is not there:
 | Area | State |
 |---|---|
 | Backend: auth, projects, classes, boxes, import, object storage, splits, versions, worker, export | Built and tested |
-| Rust accelerator (optional): VOC read and write, COCO export | Built and tested. Used when the module is installed, switch off with `FREEFLOW_NATIVE=0`. YOLO and COCO import and YOLO export stay Python: they measured under 2x |
-| UI: login, project list, canvas labeler | Built |
+| Rust accelerator (optional): VOC read and write, COCO export | Built and tested. Used when the module is installed, switch off with `FREEFLOW_NATIVE=0`. YOLO read and write measured under 2x and stay Python; COCO import and the `build_plan` box loop were judged not worth it from the profile and were not prototyped |
+| UI: login, projects, classes, bulk upload, canvas labeler | Built and tested (275 frontend tests, 100% coverage) |
 | UI: import dialog, versions page, split badges / bulk assign / filter in an image grid | **Not built yet.** The API is ready; today you use it over HTTP |
 | Cloud training backend (Kaggle 2xT4, Colab) | **Planned**, see [the roadmap](#roadmap-cloud-training-on-kaggle-2xt4-and-colab) |
 | MinIO behind an edge proxy with TLS | Planned. Today MinIO is published on `127.0.0.1:9000` for presigned URLs |
@@ -121,8 +121,8 @@ Interactive contract: [`backend/openapi.json`](backend/openapi.json). Core route
 Three hot, CPU-bound loops have an optional Rust implementation in [`native/`](native/) (PyO3, built with
 maturin): reading a Pascal VOC annotation file, writing one, and writing the COCO JSON of an export. Each was
 ported only after it measured at least 2x faster end to end, with the Python/Rust boundary included, and made up
-at least about 5 % of its section; the units that did not (YOLO read and write, COCO import, the box loop in
-`build_plan`) stay in Python. The measurements, including those that were rejected, are in
+at least about 5 % of its section. The units that did not stay in Python: YOLO read and write measured under 2x,
+while COCO import and the box loop in `build_plan` were ruled out by their profile (estimated, not prototyped). The measurements, including those that were rejected, are in
 [`backend/perf/REPORT.md`](backend/perf/REPORT.md).
 
 * **Python is the reference.** The pure-Python code is still there and still what runs when the module is missing or

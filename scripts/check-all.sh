@@ -46,8 +46,13 @@ if ((run_backend)); then
     "$ROOT/scripts/dev-up.sh"
     pytest_env=(env)
     if have_cargo; then
-      gate "native: build into backend venv" "$ROOT/scripts/build-native.sh"
-      [[ -n "${FREEFLOW_NATIVE:-}" ]] || pytest_env=(env FREEFLOW_NATIVE=1)
+      # a setup step, not a gate of its own: a failed build fails the pytest gate below
+      step "native: build into backend venv"
+      if "$ROOT/scripts/build-native.sh"; then
+        [[ -n "${FREEFLOW_NATIVE:-}" ]] || pytest_env=(env FREEFLOW_NATIVE=1)
+      else
+        pytest_env=(false)
+      fi
     fi
     gate "backend: pytest -n 4" backend "${pytest_env[@]}" uv run pytest -n 4 -q
   fi
