@@ -1,12 +1,14 @@
 """Per-unit timings (best of N) of the Rust-candidate paths, Python reference vs native.
 
 Usage: python perf/native_bench.py [unit ...]      (N=5 repeats via BENCH_REPEAT)
-Units: parse_voc parse_yolo parse_coco build_plan to_voc to_yolo to_coco
+Units: voc_document parse_voc to_voc to_coco end_to_end   (ported to Rust)
+       yolo_boxes parse_yolo to_yolo parse_coco build_plan (Python only: see REPORT.md)
 
-Database-free. Every unit is timed with FREEFLOW_NATIVE forced to "0" (pure Python
+Database-free. A ported unit is timed with FREEFLOW_NATIVE forced to "0" (pure Python
 reference) and "1" (Rust accelerator) in the same process, on the same inputs, so the
 ratio includes the Python <-> Rust boundary. Outputs are compared for equality while
-timing, so a fast but different answer fails loudly.
+timing, so a fast but different answer fails loudly. The Python-only units print the
+reference time that the decision table in REPORT.md quotes.
 """
 
 from __future__ import annotations
@@ -63,11 +65,14 @@ def report(name: str, py: float, rs: float | None, note: str = "") -> None:
 
 
 def both(
-    name: str, make: Callable[[], Callable[[], Any]], key: Callable[[Any], Any]
+    name: str,
+    make: Callable[[], Callable[[], Any]],
+    key: Callable[[Any], Any],
+    ported: bool = True,
 ) -> None:
     """Time ``make()()`` under FREEFLOW_NATIVE=0 and =1; the answers must match."""
     out: dict[str, tuple[float, Any]] = {}
-    for mode in ("0", "1"):
+    for mode in ("0", "1") if ported else ("0",):
         try:
             native_mod.configure(mode)
         except RuntimeError:  # no native module built
@@ -76,16 +81,19 @@ def both(
             return
         out[mode] = best(make())
     native_mod.configure("auto")
+    if not ported:
+        print(f"  {name:<14} python {out['0'][0] * 1000:8.1f} ms   (not ported)")
+        return
     assert key(out["0"][1]) == key(out["1"][1]), f"{name}: native output differs"
     report(name, out["0"][0], out["1"][0])
 
 
-def unit_parse(fmt: str) -> None:
+def unit_parse(fmt: str, ported: bool = True) -> None:
     def make() -> Callable[[], Any]:
         archive = open_archive(fmt)
         return lambda: importers.parse(fmt, archive, importers.Problems())  # type: ignore[arg-type]
 
-    both(f"parse_{fmt}", make, plain)
+    both(f"parse_{fmt}", make, plain, ported)
 
 
 def unit_voc_document() -> None:
@@ -121,7 +129,7 @@ def unit_yolo_boxes() -> None:
 
         return run
 
-    both("yolo_boxes", make, lambda x: x)
+    both("yolo_boxes", make, lambda x: x, ported=False)
 
 
 def unit_build_plan() -> None:
@@ -140,7 +148,7 @@ def unit_build_plan() -> None:
 
         return run
 
-    both("build_plan", make, lambda x: x)
+    both("build_plan", make, lambda x: x, ported=False)
 
 
 def unit_export() -> None:
@@ -156,16 +164,42 @@ def unit_export() -> None:
         "to_yolo",
         lambda: lambda: [export.to_yolo_txt(a, db.CLASSES) for a in annotated],
         lambda x: x,
+        ported=False,
     )
     both("to_coco", lambda: lambda: export.to_coco(annotated, db.CLASSES), lambda x: x)
+
+
+def unit_end_to_end() -> None:
+    """The user-visible sections: the zip export and plan_import, every format."""
+    images, blobs = db.dataset()
+    for fmt in db.FORMATS:
+
+        def export_zip(fmt: str = fmt) -> Callable[[], Any]:
+            def run() -> bytes:
+                entries = export.version_entries(fmt, images, db.CLASSES)  # type: ignore[arg-type]
+                return b"".join(export.stream_zip(entries, blobs.__getitem__))  # type: ignore[arg-type]
+
+            return run
+
+        both(f"export_{fmt}", export_zip, lambda x: x)
+
+        def plan(fmt: str = fmt) -> Callable[[], Any]:
+            archive = open_archive(fmt)
+            return lambda: [
+                (p.path, p.clamped, p.boxes)
+                for p in dataset.plan_import(archive, fmt, 10**7).images  # type: ignore[arg-type]
+            ]
+
+        both(f"import_{fmt}", plan, lambda x: x)
 
 
 UNITS: dict[str, Callable[[], None]] = {
     "voc_document": unit_voc_document,
     "yolo_boxes": unit_yolo_boxes,
     "parse_voc": lambda: unit_parse("voc"),
-    "parse_yolo": lambda: unit_parse("yolo"),
-    "parse_coco": lambda: unit_parse("coco"),
+    "parse_yolo": lambda: unit_parse("yolo", ported=False),
+    "parse_coco": lambda: unit_parse("coco", ported=False),
+    "end_to_end": unit_end_to_end,
     "build_plan": unit_build_plan,
     "export": unit_export,
 }

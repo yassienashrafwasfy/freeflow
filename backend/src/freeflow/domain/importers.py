@@ -283,13 +283,7 @@ def _yolo_names(archive: Archive, problems: Problems) -> list[str] | None:
 def _yolo_boxes(
     archive: Archive, label: Entry, names: list[str], problems: Problems
 ) -> list[RawBox]:
-    data = archive.read(label.path, MAX_TEXT_BYTES)
-    if (fast := native.yolo_read(data, len(names))) is not None:
-        return [
-            RawBox(names[index], x, y, w, h, True, label.path, f"line {n}")
-            for n, index, x, y, w, h in fast
-        ]
-    text = _decode(data, label.path, problems)
+    text = _text(archive, label.path, problems)
     boxes: list[RawBox] = []
     for n, raw in enumerate(text.splitlines() if text else [], start=1):
         line, loc = raw.strip(), f"line {n}"

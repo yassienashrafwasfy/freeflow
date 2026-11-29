@@ -99,61 +99,6 @@ pub fn parse_int(s: &str) -> IntText {
     s.parse::<i64>().map_or(IntText::Unsure, IntText::Value)
 }
 
-/// `f"{v:.6f}"` for a finite float; `None` for NaN and infinities.
-pub fn format_fixed6(v: f64) -> Option<String> {
-    let mut out = String::with_capacity(16);
-    push_fixed6(&mut out, v)?;
-    Some(out)
-}
-
-/// Appends `f"{v:.6f}"`. The value is `m * 2^e` exactly, so `m * 10^6 * 2^e` rounded
-/// half to even with integer arithmetic is the correctly rounded decimal CPython
-/// prints, with no floating-point error in between. Very large values (where the
-/// shift would overflow 128 bits) use Rust's exact formatter, which agrees.
-pub fn push_fixed6(out: &mut String, v: f64) -> Option<()> {
-    use std::fmt::Write;
-    if !v.is_finite() {
-        return None;
-    }
-    let bits = v.to_bits();
-    let negative = bits >> 63 == 1;
-    let exponent = ((bits >> 52) & 0x7ff) as i32;
-    let fraction = bits & ((1 << 52) - 1);
-    let (mantissa, shift) = if exponent == 0 {
-        (fraction, -1074)
-    } else {
-        (fraction | 1 << 52, exponent - 1075)
-    };
-    let scaled = u128::from(mantissa) * 1_000_000;
-    let rounded: u128 = if shift >= 0 {
-        if shift > 50 {
-            return write!(out, "{v:.6}").ok();
-        }
-        scaled << shift
-    } else if shift <= -128 {
-        0
-    } else {
-        let s = -shift as u32;
-        let quotient = scaled >> s;
-        let remainder = scaled & ((1u128 << s) - 1);
-        let half = 1u128 << (s - 1);
-        if remainder > half || (remainder == half && quotient & 1 == 1) {
-            quotient + 1
-        } else {
-            quotient
-        }
-    };
-    let whole = rounded / 1_000_000;
-    let part = (rounded % 1_000_000) as u32;
-    if negative {
-        out.push('-');
-    }
-    match u64::try_from(whole) {
-        Ok(w) => write!(out, "{w}.{part:06}").ok(),
-        Err(_) => write!(out, "{whole}.{part:06}").ok(),
-    }
-}
-
 /// Appends `repr(v)` for a non-integral finite float (the common case: fixed notation
 /// between 1e-4 and 1e16, which Rust's shortest round-trip `Display` matches digit for
 /// digit); anything else goes through [`float_repr`].
@@ -292,12 +237,5 @@ mod tests {
         assert_eq!(round_to_string(-1.5).as_deref(), Some("-2"));
         assert_eq!(round_to_string(f64::NAN), None);
         assert_eq!(round_to_string(1e300), None);
-    }
-
-    #[test]
-    fn fixed_six_decimals() {
-        assert_eq!(format_fixed6(0.0078125).as_deref(), Some("0.007812"));
-        assert_eq!(format_fixed6(-0.0).as_deref(), Some("-0.000000"));
-        assert_eq!(format_fixed6(f64::INFINITY), None);
     }
 }

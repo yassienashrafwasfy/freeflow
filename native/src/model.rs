@@ -17,14 +17,6 @@ impl Rect {
     pub fn y2(&self) -> f64 {
         self.y + self.h
     }
-
-    pub fn cx(&self) -> f64 {
-        self.x + self.w / 2.0
-    }
-
-    pub fn cy(&self) -> f64 {
-        self.y + self.h / 2.0
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,10 +31,4 @@ pub struct Image {
     pub width: i64,
     pub height: i64,
     pub annotations: Vec<Annotation>,
-}
-
-/// An integer that converts to `f64` without rounding (what Python's `int / float`
-/// arithmetic would also get exactly right).
-pub fn exact_f64(v: i64) -> Option<f64> {
-    (v.unsigned_abs() <= 1 << 53).then_some(v as f64)
 }

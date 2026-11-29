@@ -65,8 +65,6 @@ def _num(value: float) -> int | float:
 
 
 def to_yolo_txt(image: AnnotatedImage, classes: Sequence[str]) -> str:
-    if (fast := native.yolo_text(image, classes)) is not None:
-        return fast
     lines = [
         f"{classes.index(a.class_name)} "
         f"{a.box.cx / image.width:.6f} {a.box.cy / image.height:.6f} "

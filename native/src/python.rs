@@ -10,7 +10,7 @@ use pyo3::types::{PyFloat, PyInt, PyList, PyString, PyTuple};
 
 use crate::model::{Annotation, Image, Rect};
 use crate::voc::{self, VocBox};
-use crate::{coco, yolo};
+use crate::coco;
 
 /// `(is_annotation, filename, (width, height) | None, [(name, x, y, w, h), ...])`
 type VocRead = (bool, String, Option<(i64, i64)>, Vec<VocBox>);
@@ -30,19 +30,6 @@ mod freeflow_native {
     #[pyfunction]
     fn voc_write(image: &Bound<'_, PyAny>) -> Option<String> {
         voc::write(&extract_image(image)?)
-    }
-
-    /// The YOLO label text of an `AnnotatedImage`; `None` when Python must write it.
-    #[pyfunction]
-    fn yolo_text(image: &Bound<'_, PyAny>, classes: &Bound<'_, PyAny>) -> Option<String> {
-        yolo::text(&extract_image(image)?, &extract_classes(classes)?)
-    }
-
-    /// Parse one YOLO label file against `class_count` classes; `None` when the
-    /// Python parser must decide.
-    #[pyfunction]
-    fn yolo_read(py: Python<'_>, data: &[u8], class_count: usize) -> Option<Vec<yolo::YoloBox>> {
-        py.detach(|| yolo::read(data, class_count))
     }
 
     /// The COCO JSON of a sequence of `AnnotatedImage`; `None` when Python must write it.
@@ -77,12 +64,16 @@ fn exact_int(value: &Bound<'_, PyAny>) -> Option<i64> {
         .flatten()
 }
 
-/// A Python `float`, exactly of that type (no ints, bools or subclasses).
+/// A coordinate: a Python `float`, or a small `int` (below 2^26, so that sums and
+/// products stay exact in `f64`, as they are in Python's arbitrary-precision ints).
+/// Subclasses, bools and numpy scalars are declined.
 fn exact_float(value: &Bound<'_, PyAny>) -> Option<f64> {
-    value
-        .is_exact_instance_of::<PyFloat>()
-        .then(|| value.extract::<f64>().ok())
-        .flatten()
+    if value.is_exact_instance_of::<PyFloat>() {
+        return value.extract::<f64>().ok();
+    }
+    exact_int(value)
+        .filter(|v| v.unsigned_abs() < 1 << 26)
+        .map(|v| v as f64)
 }
 
 /// Iterates a `list` or `tuple` only: anything else (a generator, say) could not be
