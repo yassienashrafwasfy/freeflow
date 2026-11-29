@@ -515,6 +515,7 @@ async def run(settings: Settings) -> None:  # pragma: no cover - process plumbin
         settings.s3_access_key,
         settings.s3_secret_key,
         settings.s3_bucket,
+        region=settings.s3_region,  # the worker signs no URLs, so no public endpoint
     )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
