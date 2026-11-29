@@ -1140,8 +1140,14 @@ def test_importing_without_the_module_falls_back(
 
     monkeypatch.setitem(sys.modules, "freeflow_native", None)  # makes the import fail
     try:
+        monkeypatch.setenv("FREEFLOW_NATIVE", "auto")
         reloaded = importlib.reload(native)
         assert not reloaded.available() and not reloaded.enabled()
+        monkeypatch.setenv(
+            "FREEFLOW_NATIVE", "1"
+        )  # required but absent: refuse to start
+        with pytest.raises(RuntimeError, match="not installed"):
+            importlib.reload(native)
     finally:
         monkeypatch.undo()
         importlib.reload(native)

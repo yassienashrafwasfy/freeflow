@@ -10,6 +10,12 @@ step() { printf '\n==> %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# True when cargo is usable (rustup installs it in ~/.cargo/bin, often not on PATH).
+have_cargo() {
+  [[ -d "$HOME/.cargo/bin" ]] && PATH="$HOME/.cargo/bin:$PATH"
+  command -v cargo >/dev/null 2>&1
+}
+
 # Print the leading comment block of the calling script (its --help text).
 print_help() {
   sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "$1"

@@ -18,7 +18,7 @@
 
 ## Table of contents
 
-[Why FreeFlow](#why-freeflow) · [What it does](#what-it-does) · [Status](#status) · [How it works](#how-it-works) · [Quick start](#quick-start) · [API](#api) · [Quality gates](#quality-gates) · [Roadmap: cloud training](#roadmap-cloud-training-on-kaggle-2xt4-and-colab) · [Docs](#docs) · [Contributing](#contributing) · [License](#license)
+[Why FreeFlow](#why-freeflow) · [What it does](#what-it-does) · [Status](#status) · [How it works](#how-it-works) · [Quick start](#quick-start) · [API](#api) · [Rust accelerator](#rust-accelerator) · [Quality gates](#quality-gates) · [Roadmap: cloud training](#roadmap-cloud-training-on-kaggle-2xt4-and-colab) · [Docs](#docs) · [Contributing](#contributing) · [License](#license)
 
 ## Why FreeFlow
 
@@ -50,6 +50,7 @@ Early and moving. Be honest about what is and is not there:
 | Area | State |
 |---|---|
 | Backend: auth, projects, classes, boxes, import, object storage, splits, versions, worker, export | Built and tested |
+| Rust accelerator (optional): VOC read and write, COCO export | Built and tested. Used when the module is installed, switch off with `FREEFLOW_NATIVE=0`. YOLO and COCO import and YOLO export stay Python: they measured under 2x |
 | UI: login, project list, canvas labeler | Built |
 | UI: import dialog, versions page, split badges / bulk assign / filter in an image grid | **Not built yet.** The API is ready; today you use it over HTTP |
 | Cloud training backend (Kaggle 2xT4, Colab) | **Planned**, see [the roadmap](#roadmap-cloud-training-on-kaggle-2xt4-and-colab) |
@@ -114,6 +115,32 @@ Interactive contract: [`backend/openapi.json`](backend/openapi.json). Core route
 | Import / quick export | `POST /api/projects/{id}/import?format=coco\|yolo\|voc` · `GET /api/projects/{id}/export` |
 | Splits | `GET/PUT /api/projects/{id}/splits` · `PUT /api/images/{id}/split` |
 | Versions | `POST/GET /api/projects/{id}/versions` · `GET/DELETE /api/versions/{id}` · `GET /api/versions/{id}/images` · `GET /api/versions/{id}/export?format=…` |
+
+## Rust accelerator
+
+Three hot, CPU-bound loops have an optional Rust implementation in [`native/`](native/) (PyO3, built with
+maturin): reading a Pascal VOC annotation file, writing one, and writing the COCO JSON of an export. Each was
+ported only after it measured at least 2x faster end to end, with the Python/Rust boundary included, and made up
+at least about 5 % of its section; the units that did not (YOLO read and write, COCO import, the box loop in
+`build_plan`) stay in Python. The measurements, including those that were rejected, are in
+[`backend/perf/REPORT.md`](backend/perf/REPORT.md).
+
+* **Python is the reference.** The pure-Python code is still there and still what runs when the module is missing or
+  declines an input. Rust only answers for input it can prove valid, so error messages and the order of reported
+  problems always come from the Python path. The output is identical, and a differential and property test suite
+  (hand-written, exhaustive over characters, hypothesis-generated, hostile files included) checks that.
+* **`FREEFLOW_NATIVE=auto|0|1`.** `auto` (default) uses the module if it is installed, `0` never does, `1` refuses to
+  start without it. The importer and exporter suites run in both modes.
+* **Hostile input.** The XML reader accepts a strict subset only: no DOCTYPE or entities, no CDATA or processing
+  instructions, no namespaces, depth and element count are capped. `unsafe` is not allowed in the crate.
+* **Without Rust.** `scripts/setup.sh` builds the module only when `cargo` is installed. Without it everything runs
+  on pure Python and the tests that need the module are skipped.
+* **In the image.** The Dockerfile builds one `abi3` wheel in a separate stage and installs only that wheel into the
+  runtime virtualenv: no compiler in the runtime image, and the same hardening (non-root, read-only filesystem, no new
+  privileges). It adds about 0.25 MB to the image.
+
+Build it yourself with `scripts/build-native.sh`; `scripts/native-check.sh` runs the Rust gate (fmt, clippy, tests,
+no `unsafe`).
 
 ## Quality gates
 

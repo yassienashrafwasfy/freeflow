@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! COCO detection JSON (`export.to_coco`), byte-identical to `json.dumps` of the
 //! Python structure: `", "` and `": "` separators, `ensure_ascii` escapes, floats as
 //! `repr`, whole-number floats as integers.
@@ -69,7 +70,12 @@ pub fn json(images: &[Image], classes: &[String]) -> Option<String> {
         }
         write!(out, "{{\"id\": {}, \"file_name\": ", n + 1).ok()?;
         push_json_string(&mut out, &image.file_name);
-        write!(out, ", \"width\": {}, \"height\": {}}}", image.width, image.height).ok()?;
+        write!(
+            out,
+            ", \"width\": {}, \"height\": {}}}",
+            image.width, image.height
+        )
+        .ok()?;
     }
     out.push_str("], \"annotations\": [");
     let mut next_id = 1;
@@ -79,7 +85,12 @@ pub fn json(images: &[Image], classes: &[String]) -> Option<String> {
                 out.push_str(", ");
             }
             let category = *category_id.get(a.class_name.as_str())?;
-            write!(out, "{{\"id\": {next_id}, \"image_id\": {}, \"category_id\": {category}, \"bbox\": [", n + 1).ok()?;
+            write!(
+                out,
+                "{{\"id\": {next_id}, \"image_id\": {}, \"category_id\": {category}, \"bbox\": [",
+                n + 1
+            )
+            .ok()?;
             let r = &a.rect;
             for (k, v) in [r.x, r.y, r.w, r.h].into_iter().enumerate() {
                 if k > 0 {
@@ -118,7 +129,10 @@ mod tests {
             height: 48,
             annotations: boxes
                 .iter()
-                .map(|&(c, x, y, w, h)| Annotation { class_name: c.into(), rect: Rect { x, y, w, h } })
+                .map(|&(c, x, y, w, h)| Annotation {
+                    class_name: c.into(),
+                    rect: Rect { x, y, w, h },
+                })
                 .collect(),
         }
     }
@@ -148,7 +162,10 @@ mod tests {
     fn escapes_like_json_dumps() {
         let mut s = String::new();
         push_json_string(&mut s, "a\"b\\c\n\t\u{1}\u{7f}é😀");
-        assert_eq!(s, "\"a\\\"b\\\\c\\n\\t\\u0001\\u007f\\u00e9\\ud83d\\ude00\"");
+        assert_eq!(
+            s,
+            "\"a\\\"b\\\\c\\n\\t\\u0001\\u007f\\u00e9\\ud83d\\ude00\""
+        );
     }
 
     #[test]

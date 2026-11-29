@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Exact re-implementations of the few CPython behaviours the ported code relies on.
 //!
 //! Each helper either reproduces the Python result bit for bit or declines (`None`),
@@ -88,10 +89,12 @@ pub fn parse_int(s: &str) -> IntText {
     if !digits.bytes().all(|b| b.is_ascii_digit()) {
         // `abc`, `1.5`, `0x10`, `1e3` and `` are certain ValueErrors; underscores and
         // non-ASCII digits may be accepted by Python, so those are left to it.
-        let plain = digits
-            .chars()
-            .all(|c| c.is_ascii() && c != '_');
-        return if plain { IntText::Invalid } else { IntText::Unsure };
+        let plain = digits.chars().all(|c| c.is_ascii() && c != '_');
+        return if plain {
+            IntText::Invalid
+        } else {
+            IntText::Unsure
+        };
     }
     if digits.len() > 18 {
         return IntText::Unsure;
@@ -184,7 +187,20 @@ mod tests {
         assert_eq!(parse_float("-.5e1"), Some(-5.0));
         assert_eq!(parse_float("5."), Some(5.0));
         assert_eq!(parse_float("+3"), Some(3.0));
-        for bad in ["", ".", "e5", "1e", "nan", "inf", "-Infinity", "1_0", "0x10", "1,5", "٣", "1 2"] {
+        for bad in [
+            "",
+            ".",
+            "e5",
+            "1e",
+            "nan",
+            "inf",
+            "-Infinity",
+            "1_0",
+            "0x10",
+            "1,5",
+            "٣",
+            "1 2",
+        ] {
             assert_eq!(parse_float(bad), None, "{bad:?}");
         }
         assert_eq!(parse_float("1e999"), Some(f64::INFINITY));

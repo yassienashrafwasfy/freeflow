@@ -6,10 +6,12 @@ idempotent and never print secrets. They are shellcheck-clean:
 
 | Script | What it does |
 |---|---|
-| `setup.sh` | First-time setup: `uv sync`, `npm ci`, `pre-commit install`, create `.env` from `.env.example` with random JWT secret and passwords (existing `.env` is kept). With docker available it also starts the dev database and runs `alembic upgrade head` (`python -m freeflow.migrate`). |
+| `setup.sh` | First-time setup: `uv sync`, `npm ci`, `pre-commit install`, build the Rust accelerator when cargo is installed (`build-native.sh`), create `.env` from `.env.example` with random JWT secret and passwords (existing `.env` is kept). With docker available it also starts the dev database and runs `alembic upgrade head` (`python -m freeflow.migrate`). |
 | `dev-up.sh` / `dev-down.sh` | Start/stop the dev Postgres (`docker-compose.dev.yml`, compose project `freeflow-dev`, `127.0.0.1:5433`); `dev-up.sh` waits until it accepts connections. |
 | `test.sh` | Backend `pytest -n 4` (starts the dev DB) and frontend vitest. Flags: `--backend`, `--frontend`, `-- <runner args>`. |
-| `check-all.sh` | Every gate: black, ruff, mypy, pytest, `npm run check`, OpenAPI contract, docs freshness. Flags: `--fast` (static checks only), `--backend`, `--frontend`. Prints a PASS/FAIL summary. |
+| `check-all.sh` | Every gate: black, ruff, mypy, the Rust gate (`native-check.sh`), pytest, `npm run check`, OpenAPI contract, docs freshness. With cargo it builds the module first and runs pytest with `FREEFLOW_NATIVE=1`; without cargo the Rust gate is skipped and pytest runs the pure-Python fallback. Flags: `--fast` (static checks only), `--backend`, `--frontend`. Prints a PASS/FAIL summary. |
+| `build-native.sh` | Build the optional Rust accelerator (`native/`, PyO3 + maturin, toolchain pinned in `native/rust-toolchain.toml`) into `backend/.venv` (`maturin develop --release`), or a wheel with `--wheel DIR`. Exits 0 with a notice when cargo is missing. `uv sync` removes the module again, so run it afterwards. |
+| `native-check.sh` | Rust gate: `cargo fmt --check`, `clippy -D warnings` (with and without the PyO3 layer), `cargo test`, no `unsafe`. Skips with a notice when cargo is missing. |
 | `mutation.sh` | mutmut (single process) and Stryker under memory/CPU caps, without `ulimit -v` (breaks Node). Flags: `--backend`, `--frontend`. Slow. |
 | `gen-docs.sh` | Regenerate `docs/` (`tools/docgen`); `--check` fails when the docs are stale or traceability is broken. |
 | `gen-openapi.sh` | Rewrite `backend/openapi.json` from the live app. |

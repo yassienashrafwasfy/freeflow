@@ -88,7 +88,7 @@ flowchart LR
 
 ### Dataset export (`backend/tests/bdd/features/export.feature`)
 
-5 scenarios.
+6 scenarios.
 
 ```mermaid
 flowchart LR
@@ -113,6 +113,10 @@ flowchart LR
     s2_5 --> s2_5g["Given: I am logged in as ann@x.co (+6 more)"]
     s2_5g --> s2_5w["When: I export the project as coco"]
     s2_5w --> s2_5t["Then: the archive contains images/a.png, images/a-2.png, images/b.png (+1 more)"]
+    F2 --> s2_6["Exports are the same with the Rust accelerator on and off (outline)"]
+    s2_6 --> s2_6g["Given: I am logged in as ann@x.co (+6 more)"]
+    s2_6g --> s2_6w["When: I export the project as format"]
+    s2_6w --> s2_6t["Then: the response status is 200 (+1 more)"]
 ```
 
 ### Uploading images (`backend/tests/bdd/features/images.feature`)
@@ -134,7 +138,7 @@ flowchart LR
 
 ### Dataset import (`backend/tests/bdd/features/import.feature`)
 
-8 scenarios.
+9 scenarios.
 
 ```mermaid
 flowchart LR
@@ -151,26 +155,30 @@ flowchart LR
     s4_3 --> s4_3g["Given: I am logged in as ann@x.co (+1 more)"]
     s4_3g --> s4_3w["When: I import the layout sample dataset as voc"]
     s4_3w --> s4_3t["Then: the response status is 201 (+3 more)"]
-    F4 --> s4_4["Export, import and export again gives the same files (outline)"]
+    F4 --> s4_4["Imports report the same with the Rust accelerator on and off (outline)"]
     s4_4 --> s4_4g["Given: I am logged in as ann@x.co (+2 more)"]
-    s4_4g --> s4_4w["When: I copy the project into a new project Copy through a format export..."]
-    s4_4w --> s4_4t["Then: the two exports contain identical files"]
-    F4 --> s4_5["Existing classes are reused and new ones appended"]
+    s4_4g --> s4_4w["When: I import the layout sample dataset as format"]
+    s4_4w --> s4_4t["Then: the response status is 201 (+2 more)"]
+    F4 --> s4_5["Export, import and export again gives the same files (outline)"]
     s4_5 --> s4_5g["Given: I am logged in as ann@x.co (+2 more)"]
-    s4_5g --> s4_5w["When: I import the yolo-exporter sample dataset as yolo"]
-    s4_5w --> s4_5t["Then: the import created the classes cat (+1 more)"]
-    F4 --> s4_6["Images already in the project are skipped as duplicates"]
+    s4_5g --> s4_5w["When: I copy the project into a new project Copy through a format export..."]
+    s4_5w --> s4_5t["Then: the two exports contain identical files"]
+    F4 --> s4_6["Existing classes are reused and new ones appended"]
     s4_6 --> s4_6g["Given: I am logged in as ann@x.co (+2 more)"]
     s4_6g --> s4_6w["When: I import the yolo-exporter sample dataset as yolo"]
-    s4_6w --> s4_6t["Then: the response status is 201 (+3 more)"]
-    F4 --> s4_7["Invalid datasets are rejected whole, with every problem l..."]
-    s4_7 --> s4_7g["Given: I am logged in as ann@x.co (+1 more)"]
-    s4_7g --> s4_7w["When: I import a YOLO archive with several invalid labels"]
-    s4_7w --> s4_7t["Then: the response status is 422 (+5 more)"]
-    F4 --> s4_8["Boxes partly outside the image are clamped and counted"]
+    s4_6w --> s4_6t["Then: the import created the classes cat (+1 more)"]
+    F4 --> s4_7["Images already in the project are skipped as duplicates"]
+    s4_7 --> s4_7g["Given: I am logged in as ann@x.co (+2 more)"]
+    s4_7g --> s4_7w["When: I import the yolo-exporter sample dataset as yolo"]
+    s4_7w --> s4_7t["Then: the response status is 201 (+3 more)"]
+    F4 --> s4_8["Invalid datasets are rejected whole, with every problem l..."]
     s4_8 --> s4_8g["Given: I am logged in as ann@x.co (+1 more)"]
-    s4_8g --> s4_8w["When: I import a YOLO archive with a box spilling over the image edge"]
-    s4_8w --> s4_8t["Then: the response status is 201 (+3 more)"]
+    s4_8g --> s4_8w["When: I import a YOLO archive with several invalid labels"]
+    s4_8w --> s4_8t["Then: the response status is 422 (+5 more)"]
+    F4 --> s4_9["Boxes partly outside the image are clamped and counted"]
+    s4_9 --> s4_9g["Given: I am logged in as ann@x.co (+1 more)"]
+    s4_9g --> s4_9w["When: I import a YOLO archive with a box spilling over the image edge"]
+    s4_9w --> s4_9t["Then: the response status is 201 (+3 more)"]
 ```
 
 ### Manual labeling (`backend/tests/bdd/features/labeling.feature`)

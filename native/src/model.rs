@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Plain Rust mirrors of `export.Annotation` / `export.AnnotatedImage`.
 
 /// A box in pixels, top-left origin (`geometry.Box`).

@@ -579,3 +579,12 @@ requirements:
       - backend/tests/api/test_uploads_api.py::test_uploads_need_a_token
       - backend/tests/unit/test_storage_presign.py
     code: [backend/src/freeflow/storage.py, backend/src/freeflow/api.py, docker-compose.yml]
+  - id: REQ-NATIVE-001
+    title: Optional Rust accelerator with identical results
+    story: As an operator I can run FreeFlow with or without the Rust module (FREEFLOW_NATIVE=0, 1 or auto, default auto, where 1 refuses to start without the module), and imports and exports give exactly the same files, problems and error texts either way. The module only handles input it can prove valid and declines everything else to the Python code.
+    operations: []
+    tests:
+      - backend/tests/unit/test_native_differential.py
+      - backend/tests/api/test_import_roundtrip.py
+      - backend/tests/api/test_version_export.py
+    code: [backend/src/freeflow/domain/native.py, backend/src/freeflow/domain/importers.py, backend/src/freeflow/domain/export.py, native/src]

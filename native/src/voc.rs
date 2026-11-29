@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Pascal VOC: read one annotation file and write one.
 //!
 //! Reading mirrors `importers._voc_boxes`, `_voc_size` and `_voc_image`'s filename
@@ -106,7 +107,6 @@ fn read_object(object: Element<'_, '_>) -> Option<VocBox> {
     Some((name.to_string(), x1, y1, x2 - x1, y2 - y1))
 }
 
-
 fn escape_into(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
@@ -147,7 +147,12 @@ pub fn write(image: &Image) -> Option<String> {
         text_element(&mut out, "name", &a.class_name);
         out.push_str("<bndbox>");
         let r = &a.rect;
-        let corners = [("xmin", r.x), ("ymin", r.y), ("xmax", r.x2()), ("ymax", r.y2())];
+        let corners = [
+            ("xmin", r.x),
+            ("ymin", r.y),
+            ("xmax", r.x2()),
+            ("ymax", r.y2()),
+        ];
         for (tag, v) in corners {
             text_element(&mut out, tag, &pycompat::round_to_string(v)?);
         }
@@ -169,7 +174,10 @@ mod tests {
             height,
             annotations: boxes
                 .iter()
-                .map(|&(c, x, y, w, h)| Annotation { class_name: c.into(), rect: Rect { x, y, w, h } })
+                .map(|&(c, x, y, w, h)| Annotation {
+                    class_name: c.into(),
+                    rect: Rect { x, y, w, h },
+                })
                 .collect(),
         }
     }
@@ -234,14 +242,24 @@ mod tests {
 
     #[test]
     fn writes_what_elementtree_writes() {
-        let text = write(&image("x&y.png", 640, 480, &[("a<&>b", 0.5, 1.5, 2.0, 3.0)])).unwrap();
+        let text = write(&image(
+            "x&y.png",
+            640,
+            480,
+            &[("a<&>b", 0.5, 1.5, 2.0, 3.0)],
+        ))
+        .unwrap();
         assert_eq!(
             text,
             "<annotation><filename>x&amp;y.png</filename><size><width>640</width><height>480</height>\
              <depth>3</depth></size><object><name>a&lt;&amp;&gt;b</name><bndbox><xmin>0</xmin>\
              <ymin>2</ymin><xmax>2</xmax><ymax>4</ymax></bndbox></object></annotation>"
         );
-        assert!(write(&image("", 1, 1, &[])).unwrap().contains("<filename />"));
+        assert!(
+            write(&image("", 1, 1, &[]))
+                .unwrap()
+                .contains("<filename />")
+        );
         assert!(write(&image("a", 1, 1, &[("a", f64::NAN, 0.0, 1.0, 1.0)])).is_none());
     }
 }

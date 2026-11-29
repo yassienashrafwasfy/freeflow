@@ -210,4 +210,8 @@ async def presigned_upload(
     )
 
 
-pytest_plugins = ["tests.bdd.steps", "tests.bdd.steps_uploads"]
+pytest_plugins = [
+    "tests.bdd.steps",
+    "tests.bdd.steps_uploads",
+    "tests.bdd.steps_native",
+]

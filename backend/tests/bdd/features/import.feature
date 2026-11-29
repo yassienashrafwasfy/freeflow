@@ -52,6 +52,23 @@ Feature: Dataset import
       | voc-standard   |
       | voc-train-dirs |
 
+  # REQ: REQ-NATIVE-001
+  Scenario Outline: Imports report the same with the Rust accelerator on and off
+    Given the Rust accelerator is "<mode>"
+    When I import the "<layout>" sample dataset as "<format>"
+    Then the response status is 201
+    And the import reports 3 images, 3 annotations and 0 clamped boxes
+    And the classes in order are "cat, dog"
+
+    Examples:
+      | mode | layout        | format |
+      | off  | coco-exporter | coco   |
+      | on   | coco-exporter | coco   |
+      | off  | yolo-exporter | yolo   |
+      | on   | yolo-exporter | yolo   |
+      | off  | voc-standard  | voc    |
+      | on   | voc-standard  | voc    |
+
   # REQ: REQ-IMP-004
   Scenario Outline: Export, import and export again gives the same files
     Given I import the "<layout>" sample dataset as "<format>"

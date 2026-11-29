@@ -8,9 +8,9 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyFloat, PyInt, PyList, PyString, PyTuple};
 
+use crate::coco;
 use crate::model::{Annotation, Image, Rect};
 use crate::voc::{self, VocBox};
-use crate::coco;
 
 /// `(is_annotation, filename, (width, height) | None, [(name, x, y, w, h), ...])`
 type VocRead = (bool, String, Option<(i64, i64)>, Vec<VocBox>);

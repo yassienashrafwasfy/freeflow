@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Run every quality gate and print a summary; exits non-zero if any gate failed.
 # Usage: scripts/check-all.sh [--fast] [--backend] [--frontend] [-h|--help]
-#   --backend    only backend gates (black --check, ruff, mypy, pytest -n 4)
+#   --backend    only backend gates (black --check, ruff, mypy, Rust accelerator, pytest -n 4)
 #   --frontend   only frontend gates (npm run check: lint, prettier, tsc, api types, vitest, audit)
 #   --fast       static checks only: skips pytest, vitest and npm audit
+# The Rust accelerator (native/) is one more gate: cargo fmt, clippy, tests, no unsafe
+# (scripts/native-check.sh). With cargo present the module is built into the backend venv and
+# pytest runs with FREEFLOW_NATIVE=1 (so a missing build fails instead of silently testing only
+# Python); without cargo the gate is skipped and pytest runs the pure-Python fallback.
 # Always included: OpenAPI contract check and generated-docs freshness (scripts/gen-docs.sh --check).
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
@@ -37,9 +41,15 @@ if ((run_backend)); then
   gate "backend: black --check" backend uv run black --check . ../tools
   gate "backend: ruff" backend uv run ruff check . ../tools --config pyproject.toml
   gate "backend: mypy" backend uv run mypy src tests ../tools
+  gate "native: cargo fmt, clippy, test, no unsafe" "$ROOT/scripts/native-check.sh"
   if ((!fast)); then
     "$ROOT/scripts/dev-up.sh"
-    gate "backend: pytest -n 4" backend uv run pytest -n 4 -q
+    pytest_env=(env)
+    if have_cargo; then
+      gate "native: build into backend venv" "$ROOT/scripts/build-native.sh"
+      [[ -n "${FREEFLOW_NATIVE:-}" ]] || pytest_env=(env FREEFLOW_NATIVE=1)
+    fi
+    gate "backend: pytest -n 4" backend "${pytest_env[@]}" uv run pytest -n 4 -q
   fi
 fi
 if ((run_frontend)); then

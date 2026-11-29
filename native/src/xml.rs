@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! A deliberately small, strict XML reader.
 //!
 //! It accepts only plain documents: an optional XML declaration, comments outside the
@@ -114,8 +115,9 @@ pub fn is_xml_char(c: char) -> bool {
 /// Every character is an XML `Char` (a vectorisable byte scan for pure ASCII text).
 fn all_xml_chars(s: &str) -> bool {
     if s.is_ascii() {
-        s.bytes()
-            .fold(true, |ok, b| ok & ((b >= 0x20) | matches!(b, b'\t' | b'\n' | b'\r')))
+        s.bytes().fold(true, |ok, b| {
+            ok & ((b >= 0x20) | matches!(b, b'\t' | b'\n' | b'\r'))
+        })
     } else {
         s.chars().all(is_xml_char)
     }
@@ -225,7 +227,8 @@ impl<'a> Parser<'a> {
             let enc = self.quoted_value()?;
             let mut chars = enc.bytes();
             let first_ok = chars.next().is_some_and(|b| b.is_ascii_alphabetic());
-            let rest_ok = chars.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+            let rest_ok =
+                chars.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
             (first_ok && rest_ok).then_some(())?;
             gap = self.skip_space();
         }
@@ -278,7 +281,8 @@ impl<'a> Parser<'a> {
                 return None;
             }
             let attr = self.name()?;
-            if attr.starts_with("xmlns") || count == MAX_ATTRIBUTES || seen[..count].contains(&attr) {
+            if attr.starts_with("xmlns") || count == MAX_ATTRIBUTES || seen[..count].contains(&attr)
+            {
                 return None;
             }
             seen[count] = attr;
