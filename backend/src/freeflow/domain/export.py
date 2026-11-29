@@ -11,6 +11,7 @@ from typing import Literal
 
 import yaml
 
+from freeflow.domain import native
 from freeflow.domain.geometry import Box
 
 
@@ -64,6 +65,8 @@ def _num(value: float) -> int | float:
 
 
 def to_yolo_txt(image: AnnotatedImage, classes: Sequence[str]) -> str:
+    if (fast := native.yolo_text(image, classes)) is not None:
+        return fast
     lines = [
         f"{classes.index(a.class_name)} "
         f"{a.box.cx / image.width:.6f} {a.box.cy / image.height:.6f} "
@@ -74,6 +77,8 @@ def to_yolo_txt(image: AnnotatedImage, classes: Sequence[str]) -> str:
 
 
 def to_coco(images: Sequence[AnnotatedImage], classes: Sequence[str]) -> str:
+    if (fast := native.coco_json(images, classes)) is not None:
+        return fast
     cat_id = {name: i for i, name in enumerate(classes, start=1)}
     out_images: list[dict[str, object]] = []
     out_anns: list[dict[str, object]] = []
@@ -107,6 +112,8 @@ def to_coco(images: Sequence[AnnotatedImage], classes: Sequence[str]) -> str:
 
 
 def to_voc_xml(image: AnnotatedImage) -> str:
+    if (fast := native.voc_write(image)) is not None:
+        return fast
     root = ET.Element("annotation")
     ET.SubElement(root, "filename").text = image.file_name
     size = ET.SubElement(root, "size")

@@ -1,0 +1,29 @@
+[package]
+name = "freeflow_native"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Optional Rust accelerator for FreeFlow's hot import/export paths"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "freeflow_native"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# `python` builds the extension module; without it the crate is plain Rust, so
+# `cargo test --no-default-features` needs no Python interpreter.
+default = ["python"]
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "0.30.1", default-features = false, features = ["macros", "abi3-py312"], optional = true }
+
+# Panics must unwind (the default): PyO3 turns them into a Python exception instead of
+# killing the whole server process.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
