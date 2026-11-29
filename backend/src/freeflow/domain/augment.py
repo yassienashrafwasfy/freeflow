@@ -10,11 +10,13 @@ integer seed (``Compose(seed=...)``), never the global RNGs.
 from __future__ import annotations
 
 import os
+import threading
+from collections import OrderedDict
 
 # Albumentations phones home for a newer version on import; the worker has no route out.
 os.environ.setdefault("NO_ALBUMENTATIONS_UPDATE", "1")
 
-from collections.abc import Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -89,25 +91,76 @@ def _join(
     return out
 
 
+class _Pipeline:
+    """A composed pipeline, reused across calls; the lock guards its random state."""
+
+    __slots__ = ("compose", "dual", "lock")
+
+    def __init__(self, ops: Sequence[Any], min_visibility: float) -> None:
+        self.dual = any(isinstance(t, A.DualTransform) for t in ops)
+        # Pixel-only ops (brightness, grayscale) cannot move boxes; Albumentations
+        # would only warn that nothing processes them.
+        self.compose = (
+            A.Compose(list(ops), bbox_params=_bbox_params(min_visibility))
+            if self.dual
+            else A.Compose(list(ops))
+        )
+        self.lock = threading.Lock()
+
+
+# Building a Compose validates every transform with pydantic and ``inspect``, which
+# costs more than running it on a small image. Pipelines are therefore built once per
+# distinct *spec* and reused; the seed is applied on every call (``set_random_seed``
+# rebuilds all generators exactly like ``Compose(seed=...)`` does), never cached.
+PIPELINE_CACHE_SIZE = 256  # distinct pipelines kept (LRU); 0 disables the cache
+_pipelines: OrderedDict[tuple[Any, float], _Pipeline] = OrderedDict()
+_pipelines_lock = threading.Lock()
+
+
+def clear_pipeline_cache() -> None:
+    with _pipelines_lock:
+        _pipelines.clear()
+
+
+def _pipeline(
+    spec: Hashable, build: Callable[[], Sequence[Any]], min_visibility: float
+) -> _Pipeline:
+    key = (spec, min_visibility)
+    with _pipelines_lock:
+        found = _pipelines.get(key)
+        if found is not None:
+            _pipelines.move_to_end(key)
+            return found
+    built = _Pipeline(build(), min_visibility)  # outside the lock: slow, pure
+    if PIPELINE_CACHE_SIZE > 0:
+        with _pipelines_lock:
+            # A racing thread may have built the same one: keep the first.
+            built = _pipelines.setdefault(key, built)
+            _pipelines.move_to_end(key)
+            while len(_pipelines) > PIPELINE_CACHE_SIZE:
+                _pipelines.popitem(last=False)
+    return built
+
+
 def _run(
-    transforms: Sequence[Any],
+    key: Hashable,
+    build: Callable[[], Sequence[Any]],
     sample: Sample,
     min_visibility: float,
     seed: int | None = None,
     extra: dict[str, Any] | None = None,
 ) -> Sample:
-    if not any(isinstance(t, A.DualTransform) for t in transforms):
-        # Pixel-only ops (brightness, grayscale) cannot move boxes; Albumentations
-        # would only warn that nothing processes them.
-        out_image = A.Compose(list(transforms), seed=seed)(image=sample.pixels)["image"]
-        return Sample(out_image, sample.boxes)
-    bboxes, labels = _split(sample.boxes)
-    compose = A.Compose(
-        list(transforms), bbox_params=_bbox_params(min_visibility), seed=seed
-    )
-    out = compose(
-        image=sample.pixels, bboxes=bboxes, **{_LABELS: labels}, **(extra or {})
-    )
+    """Run the pipeline ``build()`` makes (cached under ``key``) on one sample."""
+    pipe = _pipeline(key, build, min_visibility)
+    with pipe.lock:
+        if seed is not None:
+            pipe.compose.set_random_seed(seed)
+        if not pipe.dual:
+            return Sample(pipe.compose(image=sample.pixels)["image"], sample.boxes)
+        bboxes, labels = _split(sample.boxes)
+        out = pipe.compose(
+            image=sample.pixels, bboxes=bboxes, **{_LABELS: labels}, **(extra or {})
+        )
     image: Pixels = out["image"]
     height, width = image.shape[:2]
     return Sample(image, _join(out["bboxes"], out[_LABELS], width, height))
@@ -134,17 +187,22 @@ def _hex_rgb(color: str) -> tuple[int, int, int]:
     return int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
 
 
-def resize_ops(
-    resize: StretchResize | FitPadResize | FitCropResize, height: int, width: int
-) -> list[Any]:
+_ResizeConfig = StretchResize | FitPadResize | FitCropResize
+
+
+def _resize_plan(resize: _ResizeConfig, height: int, width: int) -> tuple[int, int]:
+    """Size ``(nh, nw)`` the image is scaled to before padding or cropping."""
+    if isinstance(resize, StretchResize):
+        return resize.height, resize.width
+    pick = min if isinstance(resize, FitPadResize) else max
+    scale = pick(resize.width / width, resize.height / height)
+    return max(1, round(height * scale)), max(1, round(width * scale))
+
+
+def resize_ops(resize: _ResizeConfig, height: int, width: int) -> list[Any]:
     """Transforms that bring a ``width`` x ``height`` image to the configured size."""
     tw, th = resize.width, resize.height
-    if isinstance(resize, StretchResize):
-        nw, nh = tw, th
-    else:
-        pick = min if isinstance(resize, FitPadResize) else max
-        scale = pick(tw / width, th / height)
-        nw, nh = max(1, round(width * scale)), max(1, round(height * scale))
+    nh, nw = _resize_plan(resize, height, width)
     ops: list[Any] = []
     if (nh, nw) != (height, width):
         ops.append(A.Resize(nh, nw, area_for_downscale="image"))
@@ -167,23 +225,53 @@ def needs_pixels(pre: Preprocessing, orientation: int, height: int, width: int) 
     """False when preprocessing leaves the image untouched (bytes can be copied)."""
     if pre.grayscale or (pre.auto_orient and exif_ops(orientation)):
         return True
-    return pre.resize is not None and bool(resize_ops(pre.resize, height, width))
+    return pre.resize is not None and _resize_changes(pre.resize, height, width)
+
+
+def _resize_changes(resize: _ResizeConfig, height: int, width: int) -> bool:
+    """True when ``resize_ops`` is not empty (decided without building transforms)."""
+    plan = _resize_plan(resize, height, width)
+    return plan != (height, width) or plan != (resize.height, resize.width)
 
 
 def preprocess(
     sample: Sample, pre: Preprocessing, orientation: int, min_visibility: float
 ) -> Sample:
-    ops: list[Any] = []
     height, width = sample.pixels.shape[:2]
-    if pre.auto_orient:
-        ops += exif_ops(orientation)
-        if orientation in (5, 6, 7, 8):
-            height, width = width, height
-    if pre.resize is not None:
-        ops += resize_ops(pre.resize, height, width)
-    if pre.grayscale:
-        ops.append(A.ToGray(num_output_channels=3, p=1))
-    return _run(ops, sample, min_visibility) if ops else sample
+    exif = orientation if pre.auto_orient and 2 <= orientation <= 8 else 0
+    if exif in (5, 6, 7, 8):
+        height, width = width, height
+    resize = pre.resize
+    if resize is not None and not _resize_changes(resize, height, width):
+        resize = None
+    if not (exif or resize or pre.grayscale):
+        return sample
+    # What the transforms depend on. For a stretch to a fixed size every source size
+    # shares one pipeline; for fit modes the scaled size is part of the key.
+    key = (
+        "pre",
+        exif,
+        (
+            None
+            if resize is None
+            else (
+                resize.model_dump_json(),
+                _resize_plan(resize, height, width) != (height, width),
+                _resize_plan(resize, height, width),
+            )
+        ),
+        pre.grayscale,
+    )
+
+    def build() -> list[Any]:
+        ops = exif_ops(exif)
+        if resize is not None:
+            ops += resize_ops(resize, height, width)
+        if pre.grayscale:
+            ops.append(A.ToGray(num_output_channels=3, p=1))
+        return ops
+
+    return _run(key, build, sample, min_visibility)
 
 
 # --- augmentation ------------------------------------------------------------------
@@ -245,18 +333,27 @@ def augment(
 ) -> Sample:
     """One augmented copy; ``partners`` (three samples) make it a mosaic."""
     height, width = sample.pixels.shape[:2]
-    ops = augmentation_ops(steps, bool(partners), height, width)
     extra: dict[str, Any] = {}
     if partners:
         extra["mosaic_metadata"] = [
-            {
-                "image": p.pixels,
-                "bboxes": _split(p.boxes)[0],
-                _LABELS: _split(p.boxes)[1],
-            }
+            {"image": p.pixels, "bboxes": bboxes, _LABELS: labels}
             for p in partners
+            for bboxes, labels in [_split(p.boxes)]
         ]
-    return _run(ops, sample, min_visibility, seed, extra)
+    # Only the mosaic depends on the image size, so only it puts the size in the key.
+    key = (
+        "aug",
+        tuple(s.model_dump_json() for s in steps),
+        (height, width) if partners else None,
+    )
+    return _run(
+        key,
+        lambda: augmentation_ops(steps, bool(partners), height, width),
+        sample,
+        min_visibility,
+        seed,
+        extra,
+    )
 
 
 def same(a: Sample, b: Sample) -> bool:

@@ -35,7 +35,10 @@ FreeFlow is a dataset platform for fast manual labeling of images for object det
    layouts: the exporters' own, YOLO with `classes.txt`/`data.yaml` and optional `train|val|test`
    folders on either side of `images`/`labels`, COCO with one or more `.json` files anywhere,
    VOC with `JPEGImages/` + `Annotations/`, and one wrapper folder around any of them. Limits
-   (`FREEFLOW_IMPORT_MAX_*`) answer `413`; a bad or unsafe zip answers `400`.
+   (`FREEFLOW_IMPORT_MAX_*`) answer `413`; a bad or unsafe zip answers `400`. New images are
+   written to storage with up to `FREEFLOW_IMPORT_STORAGE_CONCURRENCY` (default 8, max 32)
+   overlapping puts, reading the zip no further ahead than that; if any put or the commit fails,
+   the objects already written are deleted and nothing is imported.
 
 6. **Presigned upload.** `POST /api/projects/{id}/uploads` takes up to 100 `{filename,
    content_type, size}` entries, validates them (types: png, jpeg, webp, gif, bmp, tiff; size up
@@ -195,6 +198,9 @@ auto-orient, grayscale) applies to every split. Augmentation (flip, rotation, br
 applies to the train split only and adds `copies_per_image` (1-10) copies next to the originals;
 boxes follow through Albumentations `BboxParams`. Everything random is seeded per image from the
 version seed with SHA-256, so two runs, on any worker, produce byte-identical files.
+Albumentations pipelines are composed once per distinct configuration and reseeded on every
+call, and a build keeps up to `FREEFLOW_VERSION_PARTNER_CACHE_BYTES` (default 64 MiB, `0` = off)
+of decoded mosaic partners in memory; both only save work and never change a byte of output.
 
 **Surviving failures.** A running job refreshes a heartbeat. If the worker dies, the lease times
 out (`FREEFLOW_JOB_VISIBILITY_SECONDS`), another claim takes over and resumes after the last
@@ -270,6 +276,39 @@ stack with `scripts/stack-up.sh` so the new `worker` service runs; without it ve
 SciPy and NumPy), and both `app` and `worker` use it. Optional settings: `FREEFLOW_VERSION_*`,
 `FREEFLOW_WORKER_*`, `FREEFLOW_JOB_*` (see `config.py`).
 
+## Rust accelerator
+
+Three CPU-bound loops run in an optional Rust extension (`native/`, module `freeflow_native`, built
+with PyO3 and maturin): reading a Pascal VOC annotation file (`importers._voc_document`), writing
+one (`export.to_voc_xml`) and writing a COCO JSON file (`export.to_coco`). Everything else stays
+Python, including FastAPI, SQLAlchemy, the archive reader, YOLO and COCO import, and YOLO export.
+Each unit was ported only because it was at least 2x faster end to end (boundary included) and at
+least about 5 % of its section; the measured candidates, ported or not, are in
+`backend/perf/REPORT.md`.
+
+- **The Python code is the reference and the fallback.** `freeflow/domain/native.py` is a thin
+  dispatcher: each function returns `None` when the module is missing, switched off or *declines*
+  the input, and the caller then runs the original Python, which produces the same result and the
+  same error text and problem order. Rust only answers when it can prove the input valid; any
+  problem at all means "decline", never a Rust-side error message.
+- **`FREEFLOW_NATIVE`** selects the mode: `auto` (default) uses the module when it imports, `0`
+  never uses it, `1` requires it and the process refuses to start without it. The importer and
+  exporter test suites run in both modes, and `tests/unit/test_native_differential.py` compares
+  the two implementations on hand-written, exhaustive (every BMP character) and
+  hypothesis-generated input, including malformed and hostile files.
+- **Hostile input.** The XML reader is a strict hand-written subset, not a general parser: it
+  declines DOCTYPE and entities (so no expansion attack is possible), CDATA, processing
+  instructions, namespaces, duplicate or odd attributes, invalid XML characters, nesting deeper
+  than 64 levels and more than 500,000 elements, so its memory is bounded by those caps on top of
+  the text size cap the archive reader already enforces. `unsafe` is forbidden in the crate's own code (`scripts/native-check.sh`
+  greps for it) and panics unwind into a Python exception instead of aborting the process.
+- **Packaging.** The Dockerfile has a `native` build stage (Rust toolchain, maturin, hash-pinned)
+  that produces one `abi3` wheel (CPython 3.12 and later); the wheel is installed into the
+  virtualenv that the runtime stage copies, so the runtime image gets only a 450 KB shared
+  library, no compiler, and the same hardening as before (non-root, read-only root filesystem,
+  no new privileges). Without cargo, `scripts/setup.sh` and `scripts/build-native.sh` skip the
+  build and everything runs on pure Python.
+
 ## Security posture
 
 - The container image runs as a non-root user (`10001:10001`) with a read-only root filesystem,
@@ -292,7 +331,8 @@ SciPy and NumPy), and both `app` and `worker` use it. Optional settings: `FREEFL
   signed, expiring and checked against the user table.
 - Imported zips are never extracted to disk: entry count and unpacked size are capped, encrypted,
   duplicate and path-traversal entries are refused, XML is parsed with `defusedxml` and YAML with
-  `safe_load`, and every text file is read with a size cap.
+  `safe_load`, and every text file is read with a size cap. The optional Rust XML reader refuses
+  DOCTYPE and entities outright and leaves the error reporting to the Python path.
 - Dev-only `docker-compose.dev.yml` publishes Postgres on `127.0.0.1:5433` for the test suite.
 
 ## Operations

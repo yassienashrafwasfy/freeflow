@@ -1,0 +1,6 @@
+# Build tool for the Dockerfile's native stage (maturin has no Python dependencies).
+# Same version as backend/uv.lock; hashes are its x86_64 and aarch64 Linux wheels.
+# Install with: uv pip install --require-hashes -r native/build-requirements.txt
+maturin==1.16.0 \
+    --hash=sha256:837db2f4d93d4899c3ac393fb3cc9eebf35b6002336e5d574f4a4fb6c49fe283 \
+    --hash=sha256:e285ec9eb10243d45d10417178cb2eb76e0cbb184d0aa4378b503489fa12ee78

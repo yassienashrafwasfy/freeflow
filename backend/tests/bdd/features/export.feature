@@ -43,3 +43,19 @@ Feature: Dataset export
     When I export the project as "coco"
     Then the archive contains "images/a.png, images/a-2.png, images/b.png"
     And the archive file "annotations.json" contains "a-2.png"
+
+  # REQ: REQ-NATIVE-001
+  Scenario Outline: Exports are the same with the Rust accelerator on and off
+    Given the Rust accelerator is "<mode>"
+    When I export the project as "<format>"
+    Then the response status is 200
+    And the "<format>" export is the same with the accelerator on and off
+
+    Examples:
+      | mode | format |
+      | off  | coco   |
+      | on   | coco   |
+      | off  | yolo   |
+      | on   | yolo   |
+      | off  | voc    |
+      | on   | voc    |

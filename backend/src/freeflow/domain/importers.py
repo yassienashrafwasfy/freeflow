@@ -19,6 +19,7 @@ import yaml
 from defusedxml import ElementTree as SafeET
 from defusedxml.common import DefusedXmlException
 
+from freeflow.domain import native
 from freeflow.domain.archive import SPLITS, Archive, Entry, split_of
 
 MAX_TEXT_BYTES = 64 * 1024**2
@@ -100,15 +101,19 @@ def _clean_class_name(
     return name
 
 
-def _text(
-    archive: Archive, path: str, problems: Problems, limit: int | None = None
-) -> str | None:
-    data = archive.read(path, MAX_TEXT_BYTES if limit is None else limit)
+def _decode(data: bytes, path: str, problems: Problems) -> str | None:
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
         problems.add(path, "", "file is not valid UTF-8 text")
         return None
+
+
+def _text(
+    archive: Archive, path: str, problems: Problems, limit: int | None = None
+) -> str | None:
+    data = archive.read(path, MAX_TEXT_BYTES if limit is None else limit)
+    return _decode(data, path, problems)
 
 
 def _finite(*values: float) -> bool:
@@ -568,14 +573,80 @@ def _voc_boxes(root: ET.Element, path: str, problems: Problems) -> list[RawBox]:
     return boxes
 
 
+class _VocDoc:
+    """What ``parse_voc`` needs from one annotation file, however it was read.
+
+    The native reader hands over everything at once (and only for files without a
+    single problem); the Python reader keeps the XML tree and validates lazily, so
+    problems are still reported in the original order.
+    """
+
+    def __init__(
+        self,
+        path: str,
+        named: str,
+        size: tuple[int, int] | None,
+        root: ET.Element | None,
+        boxes: list[tuple[str, float, float, float, float]] | None,
+    ) -> None:
+        self.path, self.named, self._size, self._root, self._boxes = (
+            path,
+            named,
+            size,
+            root,
+            boxes,
+        )
+
+    @classmethod
+    def from_tree(cls, path: str, root: ET.Element) -> _VocDoc:
+        named = (root.findtext("filename") or "").strip()
+        return cls(path, named, _voc_size(root), root, None)
+
+    def size(self) -> tuple[int, int] | None:
+        return self._size
+
+    def boxes(self, problems: Problems) -> list[RawBox]:
+        if self._root is not None:
+            return _voc_boxes(self._root, self.path, problems)
+        return [
+            RawBox(name, x, y, w, h, False, self.path, f"object[{i}]")
+            for i, (name, x, y, w, h) in enumerate(self._boxes or [])
+        ]
+
+
+def _voc_document(path: str, data: bytes, problems: Problems) -> _VocDoc | None:
+    """The annotation in ``data``; ``None`` for other XML files and for broken ones
+    (reported in ``problems``). Tries the native reader first; it declines anything
+    that is not plain, valid VOC, and the Python code below then decides."""
+    if (fast := native.voc_read(data)) is not None:
+        is_annotation, named, size, boxes = fast
+        if not is_annotation:
+            return None  # some other XML file
+        return _VocDoc(path, named, _size(*size) if size else None, None, boxes)
+    text = _decode(data, path, problems)
+    if text is None:
+        return None
+    try:
+        root = SafeET.fromstring(text)
+    except ET.ParseError as e:
+        line = e.position[0] if isinstance(e.position, tuple) else 0
+        problems.add(path, f"line {line}", "file is not well-formed XML")
+        return None
+    except DefusedXmlException:
+        problems.add(path, "", "XML entities and external references are not allowed")
+        return None
+    if root.tag != "annotation":
+        return None  # some other XML file
+    return _VocDoc.from_tree(path, root)
+
+
 def _voc_image(
     entry: Entry,
-    root: ET.Element,
+    named: str,
     by_key: dict[tuple[str | None, tuple[str, ...], str], list[Entry]],
     finder: _Images,
 ) -> list[Entry]:
     """Pair by file stem first (``<filename>`` is often stale), then by it."""
-    named = (root.findtext("filename") or "").strip()
     matches = by_key.get(pair_key(entry), [])
     if len(matches) > 1 and named:
         matches = [m for m in matches if m.name == named.rsplit("/", 1)[-1]] or matches
@@ -597,23 +668,11 @@ def parse_voc(archive: Archive, problems: Problems) -> ParsedDataset:
     for entry in archive.files:
         if entry.ext != ".xml":
             continue
-        text = _text(archive, entry.path, problems)
-        if text is None:
+        data = archive.read(entry.path, MAX_TEXT_BYTES)
+        doc = _voc_document(entry.path, data, problems)
+        if doc is None:
             continue
-        try:
-            root = SafeET.fromstring(text)
-        except ET.ParseError as e:
-            line = e.position[0] if isinstance(e.position, tuple) else 0
-            problems.add(entry.path, f"line {line}", "file is not well-formed XML")
-            continue
-        except DefusedXmlException:
-            problems.add(
-                entry.path, "", "XML entities and external references are not allowed"
-            )
-            continue
-        if root.tag != "annotation":
-            continue  # some other XML file
-        matches = _voc_image(entry, root, by_key, finder)
+        matches = _voc_image(entry, doc.named, by_key, finder)
         if not matches:
             problems.add(entry.path, "", "annotation has no matching image")
             continue
@@ -630,11 +689,11 @@ def parse_voc(archive: Archive, problems: Problems) -> ParsedDataset:
                 f"image {img.path} is also described by {parsed[img.path].source}",
             )
             continue
-        boxes = _voc_boxes(root, entry.path, problems)
+        boxes = doc.boxes(problems)
         for box in boxes:
             _merge_classes(classes, seen, box.class_name)
         parsed[img.path] = ParsedImage(
-            img.path, split_of(img.parts), boxes, _voc_size(root), entry.path
+            img.path, split_of(img.parts), boxes, doc.size(), entry.path
         )
     return _finish(archive, parsed, classes)
 

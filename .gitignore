@@ -13,3 +13,4 @@ htmlcov/
 *.egg-info/
 backend/perf/results/scalene-*-cpu.json
 backend/perf/results/*.html
+native/target/

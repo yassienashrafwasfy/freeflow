@@ -430,6 +430,18 @@ requirements:
       - backend/tests/api/test_worker.py::test_the_pixel_limit_is_enforced_by_the_worker_too
       - backend/tests/unit/test_domain_imaging.py::test_oversized_and_corrupt_images_are_rejected
     code: [backend/src/freeflow/worker.py, backend/src/freeflow/domain/imaging.py]
+  - id: REQ-OPS-011
+    title: Bounded concurrent storage writes and cached build work
+    story: As an operator, a dataset import writes its images to object storage with a bounded number of overlapping puts (FREEFLOW_IMPORT_STORAGE_CONCURRENCY) and still all or nothing, and a version build reuses composed pipelines and a bounded cache of decoded mosaic partners (FREEFLOW_VERSION_PARTNER_CACHE_BYTES) without changing a byte of output.
+    kind: non-functional
+    operations: []
+    tests:
+      - backend/tests/api/test_import_storage.py
+      - backend/tests/unit/test_pipeline_cache.py
+      - backend/tests/unit/test_versions_domain.py::test_the_partner_cache_changes_loads_but_never_the_output
+      - backend/tests/unit/test_versions_domain.py::test_partner_cache_*
+      - backend/tests/api/test_worker.py::test_the_partner_cache_saves_loads_and_never_changes_the_output
+    code: [backend/src/freeflow/api.py, backend/src/freeflow/config.py, backend/src/freeflow/domain/augment.py, backend/src/freeflow/domain/versions.py, backend/perf/REPORT.md]
   - id: REQ-OPS-008
     title: Hardened worker service
     story: As an operator the version worker runs from the same image as the app but as its own compose service, as a non-root user with a read-only root filesystem, no added capabilities, no new privileges, no published ports, only the internal network, memory, cpu and process limits, and a healthcheck on a heartbeat file.
@@ -579,3 +591,12 @@ requirements:
       - backend/tests/api/test_uploads_api.py::test_uploads_need_a_token
       - backend/tests/unit/test_storage_presign.py
     code: [backend/src/freeflow/storage.py, backend/src/freeflow/api.py, docker-compose.yml]
+  - id: REQ-NATIVE-001
+    title: Optional Rust accelerator with identical results
+    story: As an operator I can run FreeFlow with or without the Rust module (FREEFLOW_NATIVE=0, 1 or auto, default auto, where 1 refuses to start without the module), and imports and exports give exactly the same files, problems and error texts either way. The module only handles input it can prove valid and declines everything else to the Python code.
+    operations: []
+    tests:
+      - backend/tests/unit/test_native_differential.py
+      - backend/tests/api/test_import_roundtrip.py
+      - backend/tests/api/test_version_export.py
+    code: [backend/src/freeflow/domain/native.py, backend/src/freeflow/domain/importers.py, backend/src/freeflow/domain/export.py, native/src]

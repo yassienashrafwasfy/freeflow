@@ -52,6 +52,23 @@ Feature: Dataset import
       | voc-standard   |
       | voc-train-dirs |
 
+  # REQ: REQ-NATIVE-001
+  Scenario Outline: Imports report the same with the Rust accelerator on and off
+    Given the Rust accelerator is "<mode>"
+    When I import the "<layout>" sample dataset as "<format>"
+    Then the response status is 201
+    And the import reports 3 images, 3 annotations and 0 clamped boxes
+    And the classes in order are "cat, dog"
+
+    Examples:
+      | mode | layout        | format |
+      | off  | coco-exporter | coco   |
+      | on   | coco-exporter | coco   |
+      | off  | yolo-exporter | yolo   |
+      | on   | yolo-exporter | yolo   |
+      | off  | voc-standard  | voc    |
+      | on   | voc-standard  | voc    |
+
   # REQ: REQ-IMP-004
   Scenario Outline: Export, import and export again gives the same files
     Given I import the "<layout>" sample dataset as "<format>"
@@ -97,3 +114,12 @@ Feature: Dataset import
     And the import reports 1 images, 1 annotations and 1 clamped boxes
     And the image has 1 annotations
     And the first annotation is the box 0,0 sized 40x20
+
+  # REQ: REQ-OPS-011
+  Scenario: A storage failure during an import leaves no images, no classes and no objects
+    Given object storage rejects every write after the first one
+    When I import the "yolo-exporter" sample dataset as "yolo" and storage fails midway
+    Then the import fails with a storage error
+    And the project has 0 images
+    And the project has no classes
+    And no image objects are left in object storage

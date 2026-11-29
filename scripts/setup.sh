@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # First-time setup: install dependencies, git hooks and a .env with random secrets.
 # Usage: scripts/setup.sh [-h|--help]
-# Steps: uv sync (backend), npm ci (frontend), pre-commit install, create .env from .env.example
+# Steps: uv sync (backend), Rust accelerator build (only when cargo is installed), npm ci (frontend), pre-commit install, create .env from .env.example
 # when it does not exist (random JWT secret and database/MinIO passwords; values are never printed).
 # An existing .env is left untouched, so the script can be re-run safely.
 # Last step: when docker is available it starts the dev database and runs `alembic upgrade head`
@@ -14,6 +14,9 @@ need uv npm openssl
 
 step "backend dependencies (uv sync)"
 (cd "$ROOT/backend" && uv sync --quiet)
+
+step "Rust accelerator (optional)"
+"$ROOT/scripts/build-native.sh" || info "warning: the Rust build failed; the backend runs on pure Python"
 
 step "frontend dependencies (npm ci)"
 (cd "$ROOT/frontend" && npm ci --silent --no-audit --no-fund)
