@@ -6,7 +6,8 @@
 # list images, then the object-storage path through the real MinIO: CORS preflight, presigned PUT
 # (and a refused tampered PUT), complete, duplicate detection, background thumbnail (made by the
 # in-process worker of the app), presigned download of the original and the thumbnail, export
-# (coco, yolo, voc), then splits and a dataset version: assign a split, create the version (202),
+# (coco, yolo, voc), a YOLO zip import (split folders seed the splits, re-import is deduplicated),
+# then splits and a dataset version: assign a split, create the version (202),
 # wait for the separate worker service to build it (resize + augmentation), read it back, export it
 # (coco, yolo, voc), delete it.
 # Uses its own compose project ($FREEFLOW_SMOKE_PROJECT, default "freeflow-smoke") with fresh
@@ -220,6 +221,33 @@ for fmt in coco yolo voc; do
     || die "export $fmt is not a valid zip"
   ok "export $fmt"
 done
+# ---- zip import (YOLO with train/val folders, into a second project) ----
+step "dataset import flow"
+body="$(api 201 POST /api/projects "${json[@]}" "${auth[@]}" -d '{"name":"smoke-import"}')"
+pid2="$(jget "$body" 'd["id"]')"
+png "$work/imp-a.png" 40 30 10
+png "$work/imp-b.png" 40 30 200
+python3 - "$work" <<'PY'
+import sys, zipfile
+
+w = sys.argv[1]
+with zipfile.ZipFile(f"{w}/yolo.zip", "w") as z:
+    z.writestr("classes.txt", "thing\n")
+    for split, name in (("train", "imp-a"), ("val", "imp-b")):
+        z.write(f"{w}/{name}.png", f"images/{split}/{name}.png")
+        z.writestr(f"labels/{split}/{name}.txt", "0 0.5 0.5 0.4 0.4\n")
+PY
+body="$(api 201 POST "/api/projects/$pid2/import?format=yolo" "${auth[@]}" -F "file=@$work/yolo.zip;type=application/zip")"
+[[ "$(jget "$body" 'd["images_imported"]')" == 2 && "$(jget "$body" 'd["annotations_imported"]')" == 2 ]] \
+  || die "unexpected import result: $body"
+ok "import yolo zip (2 images, 2 boxes)"
+body="$(api 200 GET "/api/projects/$pid2/splits" "${auth[@]}")"
+[[ "$(jget "$body" 'd["train"]')" == 1 && "$(jget "$body" 'd["val"]')" == 1 ]] || die "import did not seed the splits: $body"
+ok "import seeded the splits from the folders (train 1, val 1)"
+body="$(api 201 POST "/api/projects/$pid2/import?format=yolo" "${auth[@]}" -F "file=@$work/yolo.zip;type=application/zip")"
+[[ "$(jget "$body" 'len(d["duplicates"])')" == 2 ]] || die "re-import did not report duplicates: $body"
+ok "re-import skips both images as duplicates"
+
 # ---- dataset versions: splits, then a version built by the worker service ----
 step "dataset version flow (worker service)"
 api 200 PUT "/api/images/$iid/split" "${json[@]}" "${auth[@]}" -d '{"split":"train"}' >/dev/null
