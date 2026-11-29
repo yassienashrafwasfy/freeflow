@@ -195,6 +195,9 @@ auto-orient, grayscale) applies to every split. Augmentation (flip, rotation, br
 applies to the train split only and adds `copies_per_image` (1-10) copies next to the originals;
 boxes follow through Albumentations `BboxParams`. Everything random is seeded per image from the
 version seed with SHA-256, so two runs, on any worker, produce byte-identical files.
+Albumentations pipelines are composed once per distinct configuration and reseeded on every
+call, and a build keeps up to `FREEFLOW_VERSION_PARTNER_CACHE_BYTES` (default 64 MiB, `0` = off)
+of decoded mosaic partners in memory; both only save work and never change a byte of output.
 
 **Surviving failures.** A running job refreshes a heartbeat. If the worker dies, the lease times
 out (`FREEFLOW_JOB_VISIBILITY_SECONDS`), another claim takes over and resumes after the last

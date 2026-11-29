@@ -9,11 +9,12 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from freeflow.domain.augment import Box5
+from freeflow.domain.augment import Box5, Sample
 from freeflow.domain.imaging import decode
 from freeflow.domain.version_config import VersionConfig
 from freeflow.domain.versions import (
     OutputImage,
+    PartnerCache,
     SourceImage,
     build_outputs,
     derive_seed,
@@ -238,3 +239,81 @@ def test_output_filename(name: str, ctype: str, suffix: str, want: str) -> None:
 
 def test_output_filename_is_capped() -> None:
     assert len(output_filename("x" * 255 + ".png", "image/png", "-aug10")) == 255
+
+
+# --- the mosaic partner cache ------------------------------------------------------
+
+MOSAIC: dict[str, Any] = {
+    "preprocessing": {"resize": {"mode": "stretch", "width": 32, "height": 24}},
+    "augmentation": {
+        "copies_per_image": 3,
+        "steps": [
+            {"type": "rotation", "max_degrees": 20, "probability": 0.7},
+            {"type": "mosaic", "probability": 0.8},
+        ],
+    },
+}
+
+
+def build_all(
+    cache: PartnerCache | None, config: VersionConfig
+) -> tuple[list[tuple[int, int, bytes, list[Box5]]], list[int]]:
+    sources = {s.id: s for s in (source(i) for i in range(1, 13))}
+    loaded: list[int] = []
+
+    def load(pid: int) -> SourceImage:
+        loaded.append(pid)
+        return sources[pid]
+
+    outs = [
+        (src.id, o.copy, o.data, o.boxes)
+        for src in sources.values()
+        for o in build_outputs(src, config, 5, sorted(sources), load, LIMIT, cache)
+    ]
+    return outs, loaded
+
+
+def test_the_partner_cache_changes_loads_but_never_the_output() -> None:
+    config = cfg(**MOSAIC)
+    plain, plain_loads = build_all(None, config)
+    cached, cached_loads = build_all(PartnerCache(64 * 1024**2), config)
+    assert cached == plain
+    assert any(o[1] > 0 for o in plain) and plain_loads
+    assert len(cached_loads) < len(plain_loads)
+    # a cache too small for even one partner is a no-op, and a tiny one still exact
+    zero_outs, zero_loads = build_all(PartnerCache(0), config)
+    assert zero_outs == plain and zero_loads == plain_loads
+    tiny_outs, tiny_loads = build_all(PartnerCache(2 * 32 * 24 * 3), config)
+    assert tiny_outs == plain and len(tiny_loads) <= len(plain_loads)
+
+
+def pixels_of(n: int, edge: int = 4) -> Sample:
+    return Sample(np.full((edge, edge, 3), n, np.uint8), [])
+
+
+def test_partner_cache_evicts_least_recently_used_within_its_byte_budget() -> None:
+    each = 4 * 4 * 3
+    cache = PartnerCache(2 * each)
+    cache.put(1, pixels_of(1))
+    cache.put(2, pixels_of(2))
+    assert cache.get(1) is not None  # 1 is now the most recent
+    cache.put(3, pixels_of(3))  # over budget: 2 goes, not 1
+    assert cache.get(2) is None and cache.get(1) is not None and cache.get(3)
+    assert cache.size_bytes == 2 * each
+    cache.put(3, pixels_of(9))  # a second put of a known id changes nothing
+    assert cache.size_bytes == 2 * each
+    assert int((cache.get(3) or pixels_of(0)).pixels[0, 0, 0]) == 3
+
+
+def test_partner_cache_skips_what_cannot_fit_and_shares_read_only_pixels() -> None:
+    cache = PartnerCache(10)
+    big = pixels_of(1)
+    cache.put(1, big)
+    assert cache.get(1) is None and cache.size_bytes == 0
+    assert big.pixels.flags.writeable  # untouched: it was never shared
+    roomy = PartnerCache(1000)
+    shared = pixels_of(2)
+    roomy.put(2, shared)
+    assert not shared.pixels.flags.writeable  # a stray write would raise, not corrupt
+    with pytest.raises(ValueError, match="read-only"):
+        shared.pixels[0, 0, 0] = 7

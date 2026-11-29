@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     version_max_active_per_project: int = 5  # pending or running at once
     # Worker (``python -m freeflow.worker``).
     worker_batch_size: int = 16  # source images per DB transaction
+    # Decoded mosaic partners kept per build (bytes of pixels); 0 turns it off. It
+    # saves a DB read, an S3 get and a decode per hit, so it pays most when the train
+    # set fits (~120 images at 416x416); it never changes the output bytes.
+    version_partner_cache_bytes: int = 64 * 1024**2
     worker_poll_seconds: float = 2.0
     worker_alive_file: str = (
         "/tmp/worker.alive"  # noqa: S108 - tmpfs, read by the healthcheck

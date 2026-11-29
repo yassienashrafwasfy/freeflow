@@ -32,7 +32,8 @@ from freeflow.domain.export import (
 from freeflow.domain.geometry import Box
 from freeflow.domain.splits import SplitItem, assign_splits
 from freeflow.domain.version_config import VersionConfig
-from freeflow.domain.versions import SourceImage, build_outputs
+from freeflow.domain.versions import PartnerCache, SourceImage, build_outputs
+from freeflow.storage import MemoryStorage
 
 N_IMAGES = int(os.environ.get("N_IMAGES", 3000))
 CLASSES = [f"class{i}" for i in range(20)]
@@ -175,14 +176,27 @@ def section_build() -> None:
             i, i, "train", f"p{i}.jpg", "image/jpeg", boxes, shared[i % 8]
         )
     pool = list(sources)
+    # N_POOL > N_BUILD: the mosaic partners come from a bigger train set than the
+    # sources built here (the common case: a cache of a few MB cannot hold it all).
+    n_pool = int(os.environ.get("N_POOL", n))
+    for i in range(n, n_pool):
+        sources[i] = SourceImage(
+            i, i, "train", f"p{i}.jpg", "image/jpeg", [(0, 5, 5, 50, 50)], shared[i % 8]
+        )
+    pool = list(sources)
+    cache_mb = int(os.environ.get("PARTNER_CACHE_MB", 0))
+    cache = PartnerCache(cache_mb * 1024**2) if cache_mb else None
     t = time.perf_counter()
     outs = 0
-    for s in sources.values():
-        for _ in build_outputs(s, cfg, 42, pool, sources.__getitem__, 25_000_000):
+    for s in list(sources.values())[:n]:
+        for _ in build_outputs(
+            s, cfg, 42, pool, sources.__getitem__, 25_000_000, cache
+        ):
             outs += 1
     dt = time.perf_counter() - t
     print(
-        f"  build_outputs: {n} sources -> {outs} outputs in {dt:6.2f}s ({dt / outs * 1000:.0f} ms/output)"
+        f"  build_outputs: {n} sources (pool {len(pool)}, partner cache {cache_mb} MB)"
+        f" -> {outs} outputs in {dt:6.2f}s ({dt / outs * 1000:.0f} ms/output)"
     )
 
 
@@ -224,7 +238,46 @@ def section_pipeline() -> None:
     print(f"  augment x{n}:    {dt:6.2f}s ({dt / n * 1000:.2f} ms/call)")
 
 
+class LatencyStorage(MemoryStorage):
+    """In-memory storage that sleeps per put, like a network round trip to S3."""
+
+    def put(self, key: str, data: bytes, content_type: str) -> None:
+        time.sleep(float(os.environ.get("PUT_LATENCY_MS", 8)) / 1000)
+        super().put(key, data, content_type)
+
+
+def section_store() -> None:
+    """Copy the images of an import zip to storage (the write phase of an import)."""
+    import inspect
+    import zipfile
+
+    from freeflow import api
+
+    n = int(os.environ.get("N_STORE", 200))
+    data = png(64, 48)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for i in range(n):
+            z.writestr(f"images/{i}.png", data)
+    archive = Archive(io.BytesIO(buf.getvalue()), Limits(10**6, 10**10))
+    items = [(f"images/{i}.png", f"k/{i}", "image/png") for i in range(n)]
+    concurrency = [int(c) for c in os.environ.get("CONCURRENCY", "1,8").split(",")]
+    for c in concurrency:
+        storage = LatencyStorage()
+        args = (archive, storage, items)
+        if "concurrency" in inspect.signature(api._store_archive_images).parameters:
+            args = (*args, c)
+        t = time.perf_counter()
+        api._store_archive_images(*args)  # type: ignore[arg-type]
+        dt = time.perf_counter() - t
+        print(
+            f"  store {n} images, concurrency {c}: {dt:6.2f}s ({dt / n * 1000:.1f} ms/image)"
+        )
+        assert len(storage.keys()) == n
+
+
 SECTIONS = {
+    "store": section_store,
     "export": section_export,
     "import": section_import,
     "splits": section_splits,

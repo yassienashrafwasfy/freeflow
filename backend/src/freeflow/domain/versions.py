@@ -20,6 +20,8 @@ Rules (documented in docs/architecture.md):
 from __future__ import annotations
 
 import random
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
@@ -115,6 +117,48 @@ def _prepared(
     return sample, changed
 
 
+class PartnerCache:
+    """Decoded, preprocessed mosaic partners of ONE version build, bounded in bytes.
+
+    Valid only within a build (one config): the key is the version source id. Least
+    recently used entries are dropped to stay under ``max_bytes`` of pixels; ``0``
+    disables it. Samples are shared between calls, so their pixels are made
+    read-only: anything that tried to write into a partner would fail loudly instead
+    of corrupting the next copy.
+    """
+
+    def __init__(self, max_bytes: int) -> None:
+        self.max_bytes = max_bytes
+        self._items: OrderedDict[int, Sample] = OrderedDict()
+        self._bytes = 0
+        self._lock = threading.Lock()
+
+    def get(self, source_id: int) -> Sample | None:
+        with self._lock:
+            sample = self._items.get(source_id)
+            if sample is not None:
+                self._items.move_to_end(source_id)
+            return sample
+
+    def put(self, source_id: int, sample: Sample) -> None:
+        size = int(sample.pixels.nbytes)
+        if size > self.max_bytes:
+            return
+        sample.pixels.flags.writeable = False
+        with self._lock:
+            if source_id in self._items:
+                return
+            self._items[source_id] = sample
+            self._bytes += size
+            while self._bytes > self.max_bytes:
+                _, dropped = self._items.popitem(last=False)
+                self._bytes -= int(dropped.pixels.nbytes)
+
+    @property
+    def size_bytes(self) -> int:
+        return self._bytes
+
+
 def build_outputs(
     source: SourceImage,
     config: VersionConfig,
@@ -122,8 +166,13 @@ def build_outputs(
     train_pool: Sequence[int],
     load: Callable[[int], SourceImage],
     max_pixels: int,
+    partner_cache: PartnerCache | None = None,
 ) -> Iterator[OutputImage]:
-    """Yield the original, then each augmented copy, one at a time."""
+    """Yield the original, then each augmented copy, one at a time.
+
+    ``partner_cache`` (one per build) keeps recently used mosaic partners decoded;
+    it changes only how often ``load`` is called, never the bytes produced.
+    """
     augmentation = config.augmentation if source.split == "train" else None
     pre = config.preprocessing
     if augmentation is None:
@@ -150,6 +199,19 @@ def build_outputs(
     mosaic = next((s for s in augmentation.steps if isinstance(s, Mosaic)), None)
     steps = [s for s in augmentation.steps if not isinstance(s, Mosaic)]
     kinds = [s.type for s in augmentation.steps]
+
+    def partner(pid: int) -> Sample:
+        cached = partner_cache.get(pid) if partner_cache is not None else None
+        if cached is not None:
+            return cached
+        sample = _prepared(load(pid), config, max_pixels)[0]
+        if partner_cache is not None:
+            partner_cache.put(pid, sample)
+        return sample
+
+    if mosaic is not None and partner_cache is not None:
+        # This image's own preprocessed pixels are what it will be as a partner later.
+        partner_cache.put(source.id, base)
     for copy in range(1, augmentation.copies_per_image + 1):
         for attempt in range(MAX_ATTEMPTS):
             seed = derive_seed(version_seed, source.image_id, copy, attempt)
@@ -158,9 +220,7 @@ def build_outputs(
                 partner_ids = pick_partners(
                     train_pool, source.id, version_seed, source.image_id, copy
                 )
-            partners = [
-                _prepared(load(pid), config, max_pixels)[0] for pid in partner_ids
-            ]
+            partners = [partner(pid) for pid in partner_ids]
             result = augment(base, steps, config.min_box_visibility, seed, partners)
             if not same(result, base):
                 break
