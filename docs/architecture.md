@@ -35,7 +35,10 @@ FreeFlow is a dataset platform for fast manual labeling of images for object det
    layouts: the exporters' own, YOLO with `classes.txt`/`data.yaml` and optional `train|val|test`
    folders on either side of `images`/`labels`, COCO with one or more `.json` files anywhere,
    VOC with `JPEGImages/` + `Annotations/`, and one wrapper folder around any of them. Limits
-   (`FREEFLOW_IMPORT_MAX_*`) answer `413`; a bad or unsafe zip answers `400`.
+   (`FREEFLOW_IMPORT_MAX_*`) answer `413`; a bad or unsafe zip answers `400`. New images are
+   written to storage with up to `FREEFLOW_IMPORT_STORAGE_CONCURRENCY` (default 8, max 32)
+   overlapping puts, reading the zip no further ahead than that; if any put or the commit fails,
+   the objects already written are deleted and nothing is imported.
 
 6. **Presigned upload.** `POST /api/projects/{id}/uploads` takes up to 100 `{filename,
    content_type, size}` entries, validates them (types: png, jpeg, webp, gif, bmp, tiff; size up

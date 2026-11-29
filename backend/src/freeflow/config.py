@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +29,9 @@ class Settings(BaseSettings):
     import_max_zip_bytes: int = 1024 * 1024**2
     import_max_unpacked_bytes: int = 4096 * 1024**2
     import_max_entries: int = 100_000
+    # Images written to object storage at once during an import (each put is a network
+    # round trip; at most this many images are held in memory while they are sent).
+    import_storage_concurrency: int = Field(default=8, ge=1, le=32)
     # Presigned URLs and direct uploads.
     presign_get_ttl: int = 3600  # seconds a download URL stays valid
     presign_put_ttl: int = 900  # seconds an upload URL stays valid
