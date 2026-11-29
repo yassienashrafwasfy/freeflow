@@ -74,7 +74,13 @@ class S3Storage:
         region: str = "us-east-1",
     ) -> None:
         self._bucket = bucket
-        config = Config(signature_version="s3v4", s3={"addressing_style": "path"})
+        config = Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            # boto3 defaults to 10; imports put up to import_storage_concurrency
+            # (at most 32) objects at once and the export fetches many in parallel.
+            max_pool_connections=32,
+        )
 
         def client(url: str) -> S3Client:
             return boto3.client(

@@ -39,6 +39,7 @@ class World:
         self.report: dict[str, dict[str, Any]] = {}  # filename -> last complete result
         self.urls: dict[str, Any] = {}  # last "download URLs" answer
         self.versions: list[int] = []
+        self.failure: BaseException | None = None  # an error that reached the client
         self.runner.run(self._start(db_url))
 
     async def _start(self, db_url: str) -> None:

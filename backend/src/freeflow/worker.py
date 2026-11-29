@@ -43,7 +43,7 @@ from freeflow.db import (
 )
 from freeflow.domain.imaging import ImageRejectedError
 from freeflow.domain.version_config import VersionConfig
-from freeflow.domain.versions import SourceImage, build_outputs
+from freeflow.domain.versions import PartnerCache, SourceImage, build_outputs
 from freeflow.storage import S3Storage, Storage
 from freeflow.version_jobs import ClaimedJob, Outcome
 
@@ -124,6 +124,7 @@ def _build_source(
     train_pool: Sequence[int],
     load: Any,
     max_pixels: int,
+    partner_cache: PartnerCache,
 ) -> list[_Output]:
     seed = config.splits.seed or 0
     image = SourceImage(
@@ -136,7 +137,9 @@ def _build_source(
         storage.get(source.storage_key),
     )
     outputs: list[_Output] = []
-    for out in build_outputs(image, config, seed, train_pool, load, max_pixels):
+    for out in build_outputs(
+        image, config, seed, train_pool, load, max_pixels, partner_cache
+    ):
         key = (
             f"versions/{version_id}/{source.id}-{out.copy}"
             f".{_key_extension(out.content_type)}"
@@ -380,6 +383,7 @@ async def _build(
                 storage.get(src.storage_key),
             )
 
+        partner_cache = PartnerCache(settings.version_partner_cache_bytes)
         step = settings.worker_batch_size
         for i in range(0, len(todo), step):
             if stop.is_set():
@@ -407,6 +411,7 @@ async def _build(
                         train_pool=train_pool,
                         load=load,
                         max_pixels=settings.version_max_source_pixels,
+                        partner_cache=partner_cache,
                     )
                 except ImageRejectedError as e:
                     raise _RejectedError(f"{source.filename}: {e}") from e

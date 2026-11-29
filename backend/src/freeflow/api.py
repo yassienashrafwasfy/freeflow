@@ -7,6 +7,7 @@ import uuid
 import zipfile
 from collections import defaultdict
 from collections.abc import Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, cast
 
@@ -1066,11 +1067,45 @@ def _problem_items(problems: Problems) -> list[dict[str, str]]:
 
 
 def _store_archive_images(
-    archive: Archive, storage: Storage, items: Sequence[tuple[str, str, str]]
+    archive: Archive,
+    storage: Storage,
+    items: Sequence[tuple[str, str, str]],
+    concurrency: int = 1,
 ) -> None:
-    """Copy images from the zip to object storage, one at a time (worker thread)."""
-    for path, key, content_type in items:
-        storage.put(key, archive.read(path), content_type)
+    """Copy images from the zip to object storage (runs in a worker thread).
+
+    The zip is read by this thread, in order; the puts, which are network round
+    trips, overlap on up to ``concurrency`` threads. At most ``concurrency`` images
+    are in memory at once (the reader waits for a free slot before the next one).
+    Every started put has finished when this returns or raises; the caller removes
+    the objects when anything failed.
+    """
+    inflight: set[Future[None]] = set()
+    with ThreadPoolExecutor(concurrency, thread_name_prefix="import-put") as pool:
+        try:
+            for path, key, content_type in items:
+                data = archive.read(path)
+                inflight.add(pool.submit(storage.put, key, data, content_type))
+                del data  # the pending put now owns the only reference
+                if len(inflight) >= concurrency:
+                    done, inflight = wait(inflight, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        future.result()
+        finally:
+            # An error (a failed put or a corrupt entry) must not leave puts running.
+            wait(inflight)
+    for future in inflight:
+        future.result()  # a put that failed while we were waiting for the others
+
+
+async def _discard_objects(storage: Storage, keys: Sequence[str]) -> None:
+    """Best effort: a failed cleanup must not hide the error that caused it."""
+    try:
+        await asyncio.to_thread(storage.delete, keys)
+    except Exception:
+        log.warning(
+            "could not remove %d objects of a failed import", len(keys), exc_info=True
+        )
 
 
 async def _persist_import(
@@ -1079,6 +1114,7 @@ async def _persist_import(
     archive: Archive,
     project_id: int,
     plan: ImportPlan,
+    concurrency: int,
 ) -> schemas.ImportOut:
     classes = await _project_classes(session, project_id)
     class_ids = {c.name: c.id for c in classes}
@@ -1153,16 +1189,22 @@ async def _persist_import(
         raise HTTPException(
             409, "classes changed concurrently; retry the import"
         ) from None
-    await asyncio.to_thread(
-        _store_archive_images,
-        archive,
-        storage,
-        [
-            (i.path, r.storage_key, r.content_type)
-            for r, i in zip(rows, fresh, strict=True)
-        ],
-    )
-    await session.commit()
+    try:
+        await asyncio.to_thread(
+            _store_archive_images,
+            archive,
+            storage,
+            [
+                (i.path, r.storage_key, r.content_type)
+                for r, i in zip(rows, fresh, strict=True)
+            ],
+            concurrency,
+        )
+        await session.commit()
+    except Exception:
+        # All or nothing: the rows roll back with the session, so the objects go too.
+        await _discard_objects(storage, [r.storage_key for r in rows])
+        raise
     return schemas.ImportOut(
         images_imported=len(rows),
         annotations_imported=len(boxes),
@@ -1212,7 +1254,14 @@ async def import_project(
         plan = await asyncio.to_thread(
             plan_import, archive, format, schemas.MAX_BOXES_PER_IMAGE
         )
-        imported = await _persist_import(session, storage, archive, project_id, plan)
+        imported = await _persist_import(
+            session,
+            storage,
+            archive,
+            project_id,
+            plan,
+            settings.import_storage_concurrency,
+        )
         if imported.images_imported:
             _wake_jobs(request)
         return imported

@@ -114,3 +114,12 @@ Feature: Dataset import
     And the import reports 1 images, 1 annotations and 1 clamped boxes
     And the image has 1 annotations
     And the first annotation is the box 0,0 sized 40x20
+
+  # REQ: REQ-OPS-011
+  Scenario: A storage failure during an import leaves no images, no classes and no objects
+    Given object storage rejects every write after the first one
+    When I import the "yolo-exporter" sample dataset as "yolo" and storage fails midway
+    Then the import fails with a storage error
+    And the project has 0 images
+    And the project has no classes
+    And no image objects are left in object storage

@@ -564,3 +564,49 @@ async def test_projects_without_classes_and_odd_formats_build_fine(
     assert got["stats"]["by_class"] == [] and got["stats"]["annotations"] == 0
     exts = sorted(k.rsplit(".", 1)[1] for k in stored_keys(app, f"versions/{v['id']}/"))
     assert exts == ["jpg", "png", "webp"]
+
+
+async def test_the_partner_cache_saves_loads_and_never_changes_the_output(
+    client: httpx.AsyncClient, auth: Headers, app: FastAPI, flaky: FlakyStorage
+) -> None:
+    ds = await make_dataset(client, auth, 8)
+    config: dict[str, Any] = {
+        "splits": {"train": 1, "val": 0, "test": 0, "seed": 3},
+        "augmentation": {
+            "copies_per_image": 3,
+            "steps": [
+                {"type": "horizontal_flip", "probability": 0.5},
+                {"type": "mosaic", "probability": 1},
+            ],
+        },
+    }
+    gets: list[str] = []
+    real_get = FlakyStorage.get
+
+    def counting_get(self: FlakyStorage, key: str) -> bytes:
+        gets.append(key)
+        return real_get(self, key)
+
+    flaky.get = counting_get.__get__(flaky)  # type: ignore[method-assign]
+
+    async def build(cache_bytes: int) -> tuple[list[tuple[int, int, bytes]], int]:
+        app.state.settings.version_partner_cache_bytes = cache_bytes
+        gets.clear()
+        version = await create_version(client, auth, ds["id"], **config)
+        assert await build_all(app) == ["done"]
+        images = await version_images(client, auth, version["id"])
+        assert any(i["origin"] == "mosaic" for i in images)
+        keys = stored_keys(app, f"versions/{version['id']}/")
+        # Every output's bytes by (source position in the version, copy): the two
+        # versions freeze the same images in the same order, only the row ids differ.
+        named = [(k.rsplit("/", 1)[1].split(".")[0].split("-"), k) for k in keys]
+        first = min(int(src) for (src, _), _ in named)
+        digests = sorted(
+            (int(src) - first, int(copy), flaky._blobs[k]) for (src, copy), k in named
+        )
+        return digests, len(gets)
+
+    off_digests, off_gets = await build(0)
+    on_digests, on_gets = await build(64 * 1024**2)
+    assert on_digests == off_digests  # same bytes, key by key
+    assert on_gets < off_gets  # partners were served from memory

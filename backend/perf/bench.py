@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import io
 import json
+import os
 import random
 import resource
 import statistics
@@ -28,7 +29,7 @@ from freeflow.config import Settings
 from freeflow.main import create_app
 from freeflow.storage import MemoryStorage
 
-PG = "freeflow:freeflow@localhost:5433"
+PG = "freeflow:freeflow@" + os.environ.get("FREEFLOW_TEST_PG_HOST", "localhost:5433")
 PERF_DB = "freeflow_perf"
 PASSWORD = "pw-12345678"
 
