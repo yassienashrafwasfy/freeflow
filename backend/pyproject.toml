@@ -69,6 +69,7 @@ ignore = ["ANN401"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
+"tests/unit/test_native_differential.py" = ["S101", "S105", "S106", "E501", "RUF001", "RUF005", "S311"]
 "../tools/**" = ["S101", "E501"]
 "perf/**" = ["S101", "S105", "S106", "S311", "E501", "E731", "B007", "C408", "SIM115", "ASYNC240", "RUF046", "RUF005", "S608", "C416"]
 "src/freeflow/config.py" = ["S105"]

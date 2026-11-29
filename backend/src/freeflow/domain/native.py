@@ -49,7 +49,13 @@ def configure(mode: str | None = None) -> None:
     _active = chosen != "0" and _impl is not None
 
 
+def available() -> bool:
+    """Whether the Rust module could be imported (whatever the mode)."""
+    return _impl is not None
+
+
 def enabled() -> bool:
+    """Whether calls currently go to the Rust module."""
     return _active
 
 
