@@ -186,11 +186,50 @@ def section_build() -> None:
     )
 
 
+def section_pipeline() -> None:
+    """Albumentations calls alone (no JPEG decode/encode): preprocess + augment, 1 MP."""
+    from freeflow.domain.augment import Sample, augment, preprocess
+    from freeflow.domain.version_config import Preprocessing
+
+    pre = Preprocessing.model_validate(
+        {"resize": {"mode": "stretch", "width": 416, "height": 416}}
+    )
+    cfg = VersionConfig.model_validate(
+        {
+            "name": "bench",
+            "augmentation": {
+                "copies_per_image": 1,
+                "steps": [
+                    {"type": "horizontal_flip", "probability": 0.5},
+                    {"type": "rotation", "max_degrees": 15, "probability": 0.5},
+                    {"type": "brightness", "limit": 0.2, "probability": 0.5},
+                ],
+            },
+        }
+    )
+    assert cfg.augmentation is not None
+    rng = np.random.default_rng(3)
+    pixels = rng.integers(0, 255, (480, 640, 3), dtype=np.uint8)
+    boxes = [(i % 5, 10.0 + i, 20.0 + i, 80.0, 60.0) for i in range(8)]
+    n = int(os.environ.get("N_CALLS", 300))
+    t = time.perf_counter()
+    for _ in range(n):
+        small = preprocess(Sample(pixels, boxes), pre, 1, 0.3)
+    dt = time.perf_counter() - t
+    print(f"  preprocess x{n}: {dt:6.2f}s ({dt / n * 1000:.2f} ms/call)")
+    t = time.perf_counter()
+    for seed in range(n):
+        augment(small, cfg.augmentation.steps, 0.3, seed)
+    dt = time.perf_counter() - t
+    print(f"  augment x{n}:    {dt:6.2f}s ({dt / n * 1000:.2f} ms/call)")
+
+
 SECTIONS = {
     "export": section_export,
     "import": section_import,
     "splits": section_splits,
     "build": section_build,
+    "pipeline": section_pipeline,
 }
 
 if __name__ == "__main__":
@@ -202,4 +241,5 @@ if __name__ == "__main__":
             prof.runcall(SECTIONS[name])
             pstats.Stats(prof).sort_stats("tottime").print_stats(14)
         else:
-            SECTIONS[name]()
+            for _ in range(int(os.environ.get("REPEAT", 1))):
+                SECTIONS[name]()
