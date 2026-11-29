@@ -134,7 +134,7 @@ flowchart LR
 
 ### Dataset import (`backend/tests/bdd/features/import.feature`)
 
-8 scenarios.
+9 scenarios.
 
 ```mermaid
 flowchart LR
@@ -171,6 +171,10 @@ flowchart LR
     s4_8 --> s4_8g["Given: I am logged in as ann@x.co (+1 more)"]
     s4_8g --> s4_8w["When: I import a YOLO archive with a box spilling over the image edge"]
     s4_8w --> s4_8t["Then: the response status is 201 (+3 more)"]
+    F4 --> s4_9["A storage failure during an import leaves no images, no c..."]
+    s4_9 --> s4_9g["Given: I am logged in as ann@x.co (+2 more)"]
+    s4_9g --> s4_9w["When: I import the yolo-exporter sample dataset as yolo and storage fails..."]
+    s4_9w --> s4_9t["Then: the import fails with a storage error (+3 more)"]
 ```
 
 ### Manual labeling (`backend/tests/bdd/features/labeling.feature`)

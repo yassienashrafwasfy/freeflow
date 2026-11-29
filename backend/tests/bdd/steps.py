@@ -9,6 +9,7 @@ from typing import Any
 
 from pytest_bdd import given, parsers, then, when
 
+from freeflow.storage import MemoryStorage
 from tests.api.versions_support import textured_png
 from tests.bdd.world import World
 from tests.conftest import PASSWORD, png_bytes
@@ -404,6 +405,42 @@ def _import(world: World, fmt: str, data: bytes) -> None:
 @when(parsers.parse('I import the "{layout}" sample dataset as "{fmt}"'))
 def import_sample(world: World, layout: str, fmt: str) -> None:
     _import(world, fmt, next(x for x in LAYOUTS if x.id == layout).zip)
+
+
+class _RejectsAfterTheFirstPut(MemoryStorage):
+    def put(self, key: str, data: bytes, content_type: str) -> None:
+        if self._blobs:
+            raise OSError("storage unavailable")
+        super().put(key, data, content_type)
+
+
+@given("object storage rejects every write after the first one")
+def storage_rejects_writes(world: World) -> None:
+    world.storage = _RejectsAfterTheFirstPut()
+    world.app.state.storage = world.storage
+
+
+@when(
+    parsers.parse(
+        'I import the "{layout}" sample dataset as "{fmt}" and storage fails midway'
+    )
+)
+def import_with_failing_storage(world: World, layout: str, fmt: str) -> None:
+    try:
+        import_sample(world, layout, fmt)
+    except OSError as e:
+        world.failure = e
+
+
+@then("the import fails with a storage error")
+def import_failed_on_storage(world: World) -> None:
+    assert isinstance(world.failure, OSError)
+
+
+@then("no image objects are left in object storage")
+def no_objects(world: World) -> None:
+    keys = world.storage.keys()  # MemoryStorage's sorted list, not a dict view
+    assert [k for k in keys if k.startswith("projects/")] == []
 
 
 @when("I import a YOLO archive with several invalid labels")
