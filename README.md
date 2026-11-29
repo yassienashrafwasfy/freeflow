@@ -144,10 +144,11 @@ no `unsafe`).
 
 ## Quality gates
 
-`scripts/check-all.sh` runs seven gates: black, ruff, mypy, pytest, the frontend check (eslint with zero warnings,
-strict TypeScript, vitest), the OpenAPI contract, and generated-docs freshness.
+`scripts/check-all.sh` runs eight gates: black, ruff, mypy, the Rust gate (cargo fmt, clippy, tests, no `unsafe`; skipped
+when cargo is not installed), pytest, the frontend check (eslint with zero warnings, strict TypeScript, vitest), the
+OpenAPI contract, and generated-docs freshness.
 
-* **838 backend tests**, 99.9% coverage (98% required), including Gherkin scenarios traced to numbered requirements.
+* **1,215 backend tests** (the importer and exporter suites run once per implementation), 99.9% coverage (98% required), including Gherkin scenarios traced to numbered requirements.
 * **275 frontend tests** at 100% coverage.
 * Round-trip tests: export, re-import and compare, for all three formats.
 * Schemathesis fuzzing of the API contract; mutation testing with mutmut and Stryker (`scripts/mutation.sh`, slow).

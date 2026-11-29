@@ -47,3 +47,63 @@ Total benchmark wall: 22.9 s -> 11.4 s.
 - replace_annotations remains ~30 ms per 200 boxes: pydantic body validation and the per-box `clamp` loop; could validate in bulk.
 - `to_yolo_txt` uses `classes.index` (O(classes) per box); precompute a dict if class counts grow.
 - Upload/export hold full image bytes in memory; add size limits.
+
+## 2026-11-29: Rust accelerator, which hot paths are worth porting
+
+Rule: a unit moves to Rust only if the Rust version is at least 2x faster end to end (best of N, the
+Python/Rust boundary included, same process, same inputs, outputs compared for equality while timing) **and**
+the unit is at least about 5 % of its section. Everything else stays Python. Harness:
+`backend/perf/native_bench.py` (database-free, 3000 images x 3 boxes in zips, the dataset of `domain_bench.py`;
+`BENCH_REPEAT=9`). The Rust crate is `native/`; the pure-Python code stays as reference and fallback
+(`FREEFLOW_NATIVE=0|1|auto`).
+
+### Candidate table (ms, best of 9, one machine, noise about 5-10 %)
+
+| Candidate | Share of its section | Python ms | Rust ms | Speedup | Ported |
+|---|---|---|---|---|---|
+| VOC annotation read (`_voc_document`, XML bytes to boxes and size) | 49 % of import (voc) | 179.1 | 37.6 | 4.8x | **yes** |
+| `parse_voc` whole parser (archive read and pairing stay Python) | 64 % of import (voc) | 232.5 | 80.3 | 2.9x | yes (same code path) |
+| VOC write (`to_voc_xml`, 3000 files) | 56 % of export (voc) | 134.2 | 10.3 | 13.0x | **yes** |
+| COCO write (`to_coco`, JSON text) | 29 % of export (coco) | 67.9 | 16.9 | 4.0x | **yes** |
+| YOLO label read (`_yolo_boxes`, archive read included) | 37 % of import (yolo) | 73.7 | about 48-55 | 1.3-1.5x | no, under 2x |
+| `parse_yolo` whole parser | 45 % of import (yolo) | 89.2 | about 64 | about 1.4x | no, under 2x |
+| YOLO write (`to_yolo_txt`, 3000 files) | 24 % of export (yolo) | 23.3 | about 11-17 | 1.4-2.1x (four runs: 1.41, 1.79, 2.01, 2.06) | no: the bar is not met reliably, and the unit is small in absolute terms |
+| COCO import (`parse_coco`) | 49 % of import (coco) | 121.1 | not built | ceiling 3.2x | no, see below |
+| `build_plan` box loop (all formats) | most of `plan_import` | 326.6 | not built | bounded by object construction | no, see below |
+| `assign_splits` | under 1 % | - | - | - | no (below the 5 % share) |
+
+The two numbers behind "not built": COCO import spends 30.4 ms in `json.loads` and 6.5 ms in the archive read,
+so even a free Rust walk caps the gain at 120/37 = 3.2x. The rest builds `RawBox`/`ParsedImage` objects, which
+must exist as Python objects anyway, and a Rust JSON reader would have to match `json.loads` on `NaN`, huge
+integers and duplicate keys, which cannot be done cheaply and exactly. `build_plan` is a loop over Python
+dataclasses (`RawBox`, `Box`, `Annotation`); constructing them dominates, so the boundary eats the gain
+(Amdahl). Neither was prototyped in Rust: the argument is from the profile, not from a measured Rust build. The
+YOLO prototypes were built and measured (commit 18ac9a3) and removed (commit 80f324d).
+
+### End to end on the bench (ms, best of 9)
+
+| Section | FREEFLOW_NATIVE=0 | FREEFLOW_NATIVE=1 | Speedup |
+|---|---|---|---|
+| import voc (`plan_import`) | 362.2 | 204.4 | 1.8x |
+| export voc (zip stream of 3000 images) | 240.8 | 100.8 | 2.4x |
+| export coco | 231.5 | 180.7 | 1.3x |
+| import coco / export yolo / import yolo (no native code path) | 243.8 / 96.1 / 198.6 | 259.8 / 98.0 / 199.8 | 1.0x (noise) |
+
+The section speedups are below the unit speedups because the zip writing, image reads and `Archive` entry
+handling around each unit stay Python. The boundary cost is included in every number above.
+
+### Equivalence and safety
+
+`backend/tests/unit/test_native_differential.py`: 241 tests, of which 163 hand-written edge files
+(BOM, declarations, DOCTYPE and entity bombs, CDATA, namespaces, character references, bad numbers, invalid
+UTF-8 and so on), an exhaustive sweep of every BMP character in class names and around numbers, 200,000 random
+double bit patterns through the COCO and VOC number printers, and hypothesis generators (valid, mutated and
+random-byte documents; random images and class lists). 5,000 examples per generator ran clean once. The
+importer and exporter suites run unchanged in both modes through `tests/unit/conftest.py`. Panics unwind into
+Python exceptions (no `panic=abort`); the crate has zero dependencies without the PyO3 layer and `unsafe` is
+forbidden in its own code.
+
+Not measured or not done: mutmut on `domain/native.py` (attempted, but mutmut's stats run fails in this
+checkout before reaching any mutant because `tests/contract/test_snapshot.py` looks for `mutants/openapi.json`,
+which `scripts/mutation.sh` does not copy; the dispatcher is therefore not excluded and not mutation-tested),
+a Rust build on arm64 (the wheel is built per architecture by the Dockerfile; only x86_64 was built here).
