@@ -77,6 +77,59 @@
         "title": "AnnotationOut",
         "type": "object"
       },
+      "Augmentation": {
+        "additionalProperties": false,
+        "description": "Train images only: ``copies_per_image`` extra images each; originals are kept.",
+        "properties": {
+          "copies_per_image": {
+            "default": 1,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Copies Per Image",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "brightness": "#/components/schemas/Brightness",
+                  "horizontal_flip": "#/components/schemas/HorizontalFlip",
+                  "mosaic": "#/components/schemas/Mosaic",
+                  "rotation": "#/components/schemas/Rotation",
+                  "vertical_flip": "#/components/schemas/VerticalFlip"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/HorizontalFlip"
+                },
+                {
+                  "$ref": "#/components/schemas/VerticalFlip"
+                },
+                {
+                  "$ref": "#/components/schemas/Rotation"
+                },
+                {
+                  "$ref": "#/components/schemas/Brightness"
+                },
+                {
+                  "$ref": "#/components/schemas/Mosaic"
+                }
+              ]
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "Augmentation",
+        "type": "object"
+      },
       "Body_import_project": {
         "properties": {
           "file": {
@@ -108,6 +161,36 @@
           "files"
         ],
         "title": "Body_upload_images",
+        "type": "object"
+      },
+      "Brightness": {
+        "additionalProperties": false,
+        "description": "Scale brightness by a random factor in [1 - limit, 1 + limit].",
+        "properties": {
+          "limit": {
+            "default": 0.2,
+            "exclusiveMinimum": 0.0,
+            "maximum": 0.9,
+            "title": "Limit",
+            "type": "number"
+          },
+          "probability": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability",
+            "type": "number"
+          },
+          "type": {
+            "const": "brightness",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "Brightness",
         "type": "object"
       },
       "ClassIn": {
@@ -165,6 +248,24 @@
           "position"
         ],
         "title": "ClassOut",
+        "type": "object"
+      },
+      "ClassTotal": {
+        "properties": {
+          "annotations": {
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "annotations"
+        ],
+        "title": "ClassTotal",
         "type": "object"
       },
       "CompleteIn": {
@@ -240,6 +341,72 @@
         "title": "ErrorOut",
         "type": "object"
       },
+      "FitCropResize": {
+        "additionalProperties": false,
+        "description": "Scale to cover width x height, then crop the overflow around the centre.",
+        "properties": {
+          "height": {
+            "maximum": 16384.0,
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "mode": {
+            "const": "fit_crop",
+            "title": "Mode",
+            "type": "string"
+          },
+          "width": {
+            "maximum": 16384.0,
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "width",
+          "height"
+        ],
+        "title": "FitCropResize",
+        "type": "object"
+      },
+      "FitPadResize": {
+        "additionalProperties": false,
+        "description": "Scale to fit inside width x height, then pad the rest with ``pad_color``.",
+        "properties": {
+          "height": {
+            "maximum": 16384.0,
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "mode": {
+            "const": "fit_pad",
+            "title": "Mode",
+            "type": "string"
+          },
+          "pad_color": {
+            "default": "#000000",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Pad Color",
+            "type": "string"
+          },
+          "width": {
+            "maximum": 16384.0,
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "width",
+          "height"
+        ],
+        "title": "FitPadResize",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -267,6 +434,28 @@
         "title": "HealthOut",
         "type": "object"
       },
+      "HorizontalFlip": {
+        "additionalProperties": false,
+        "properties": {
+          "probability": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability",
+            "type": "number"
+          },
+          "type": {
+            "const": "horizontal_flip",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "HorizontalFlip",
+        "type": "object"
+      },
       "ImageOut": {
         "properties": {
           "annotation_count": {
@@ -285,6 +474,22 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "val",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
           },
           "thumbnail_status": {
             "default": "pending",
@@ -320,6 +525,36 @@
           "height"
         ],
         "title": "ImageOut",
+        "type": "object"
+      },
+      "ImageSplitOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "val",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
+          }
+        },
+        "required": [
+          "id",
+          "split"
+        ],
+        "title": "ImageSplitOut",
         "type": "object"
       },
       "ImageUrlsOut": {
@@ -433,6 +668,99 @@
         "title": "ImportProblemOut",
         "type": "object"
       },
+      "Mosaic": {
+        "additionalProperties": false,
+        "description": "With this probability an augmented copy is a 2x2 mosaic of train images.",
+        "properties": {
+          "probability": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability",
+            "type": "number"
+          },
+          "type": {
+            "const": "mosaic",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "Mosaic",
+        "type": "object"
+      },
+      "OriginTotals": {
+        "properties": {
+          "augmented": {
+            "title": "Augmented",
+            "type": "integer"
+          },
+          "mosaic": {
+            "title": "Mosaic",
+            "type": "integer"
+          },
+          "original": {
+            "title": "Original",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "original",
+          "augmented",
+          "mosaic"
+        ],
+        "title": "OriginTotals",
+        "type": "object"
+      },
+      "Preprocessing": {
+        "additionalProperties": false,
+        "description": "Applied to every split, in this order: auto-orient, resize, grayscale.",
+        "properties": {
+          "auto_orient": {
+            "default": false,
+            "title": "Auto Orient",
+            "type": "boolean"
+          },
+          "grayscale": {
+            "default": false,
+            "title": "Grayscale",
+            "type": "boolean"
+          },
+          "resize": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "fit_crop": "#/components/schemas/FitCropResize",
+                    "fit_pad": "#/components/schemas/FitPadResize",
+                    "stretch": "#/components/schemas/StretchResize"
+                  },
+                  "propertyName": "mode"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StretchResize"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FitPadResize"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FitCropResize"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resize"
+          }
+        },
+        "title": "Preprocessing",
+        "type": "object"
+      },
       "PresignedUploadOut": {
         "properties": {
           "expires_in": {
@@ -509,6 +837,244 @@
           "name"
         ],
         "title": "ProjectOut",
+        "type": "object"
+      },
+      "Rotation": {
+        "additionalProperties": false,
+        "description": "Rotate by a random angle in [-max_degrees, +max_degrees]; boxes are re-fitted.",
+        "properties": {
+          "max_degrees": {
+            "default": 15,
+            "exclusiveMinimum": 0.0,
+            "maximum": 180.0,
+            "title": "Max Degrees",
+            "type": "number"
+          },
+          "probability": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability",
+            "type": "number"
+          },
+          "type": {
+            "const": "rotation",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "Rotation",
+        "type": "object"
+      },
+      "SplitAssignmentIn": {
+        "additionalProperties": false,
+        "description": "Image ids per split; ``unassigned`` clears them. An id may appear only once.",
+        "properties": {
+          "test": {
+            "default": [],
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 100000,
+            "title": "Test",
+            "type": "array"
+          },
+          "train": {
+            "default": [],
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 100000,
+            "title": "Train",
+            "type": "array"
+          },
+          "unassigned": {
+            "default": [],
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 100000,
+            "title": "Unassigned",
+            "type": "array"
+          },
+          "val": {
+            "default": [],
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 100000,
+            "title": "Val",
+            "type": "array"
+          }
+        },
+        "title": "SplitAssignmentIn",
+        "type": "object"
+      },
+      "SplitCountsOut": {
+        "description": "How many of a project's images are in each split.",
+        "properties": {
+          "test": {
+            "title": "Test",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "train": {
+            "title": "Train",
+            "type": "integer"
+          },
+          "unassigned": {
+            "title": "Unassigned",
+            "type": "integer"
+          },
+          "val": {
+            "title": "Val",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train",
+          "val",
+          "test",
+          "unassigned",
+          "total"
+        ],
+        "title": "SplitCountsOut",
+        "type": "object"
+      },
+      "SplitIn": {
+        "additionalProperties": false,
+        "description": "``split`` null makes the image unassigned again.",
+        "properties": {
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "val",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
+          }
+        },
+        "required": [
+          "split"
+        ],
+        "title": "SplitIn",
+        "type": "object"
+      },
+      "SplitRatios": {
+        "additionalProperties": false,
+        "description": "Share of *all* the project's images that ends up in each split (sum to 1).\n\nImages already assigned by hand keep their split and count towards these\nshares; only the unassigned ones are shuffled (stratified by their rarest\nclass) to fill what is missing. ``seed`` makes the shuffle reproducible; the\nserver picks one when it is omitted and always records it in the config.",
+        "properties": {
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "test": {
+            "default": 0.1,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Test",
+            "type": "number"
+          },
+          "train": {
+            "default": 0.7,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Train",
+            "type": "number"
+          },
+          "val": {
+            "default": 0.2,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Val",
+            "type": "number"
+          }
+        },
+        "title": "SplitRatios",
+        "type": "object"
+      },
+      "SplitTotals": {
+        "properties": {
+          "test": {
+            "title": "Test",
+            "type": "integer"
+          },
+          "train": {
+            "title": "Train",
+            "type": "integer"
+          },
+          "val": {
+            "title": "Val",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train",
+          "val",
+          "test"
+        ],
+        "title": "SplitTotals",
+        "type": "object"
+      },
+      "StretchResize": {
+        "additionalProperties": false,
+        "description": "Resize to exactly width x height, ignoring the aspect ratio.",
+        "properties": {
+          "height": {
+            "maximum": 16384.0,
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "mode": {
+            "const": "stretch",
+            "title": "Mode",
+            "type": "string"
+          },
+          "width": {
+            "maximum": 16384.0,
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "width",
+          "height"
+        ],
+        "title": "StretchResize",
         "type": "object"
       },
       "TokenOut": {
@@ -792,6 +1358,313 @@
           "detail"
         ],
         "title": "ValidationErrorOut",
+        "type": "object"
+      },
+      "VersionConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "augmentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Augmentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "min_box_visibility": {
+            "default": 0.3,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Box Visibility",
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "preprocessing": {
+            "$ref": "#/components/schemas/Preprocessing"
+          },
+          "splits": {
+            "$ref": "#/components/schemas/SplitRatios"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "VersionConfig",
+        "type": "object"
+      },
+      "VersionImageOut": {
+        "properties": {
+          "annotation_count": {
+            "title": "Annotation Count",
+            "type": "integer"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "origin": {
+            "enum": [
+              "original",
+              "augmented",
+              "mosaic"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "source_image_id": {
+            "description": "The project image it was made from",
+            "title": "Source Image Id",
+            "type": "integer"
+          },
+          "split": {
+            "enum": [
+              "train",
+              "val",
+              "test"
+            ],
+            "title": "Split",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "source_image_id",
+          "filename",
+          "split",
+          "origin",
+          "width",
+          "height",
+          "annotation_count"
+        ],
+        "title": "VersionImageOut",
+        "type": "object"
+      },
+      "VersionImagePageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VersionImageOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "VersionImagePageOut",
+        "type": "object"
+      },
+      "VersionOut": {
+        "description": "A dataset version. ``config`` is the frozen request, seed included.",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/VersionConfig"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a failed version failed",
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "description": "Per-project, increasing, never reused",
+            "title": "Number",
+            "type": "integer"
+          },
+          "progress_done": {
+            "description": "Source images processed so far",
+            "title": "Progress Done",
+            "type": "integer"
+          },
+          "progress_total": {
+            "description": "Source images in the version",
+            "title": "Progress Total",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VersionStatsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set once the version is ready"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "number",
+          "name",
+          "status",
+          "config",
+          "stats",
+          "progress_done",
+          "progress_total",
+          "error",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "VersionOut",
+        "type": "object"
+      },
+      "VersionStatsOut": {
+        "description": "What a finished version contains.",
+        "properties": {
+          "annotations": {
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "by_class": {
+            "items": {
+              "$ref": "#/components/schemas/ClassTotal"
+            },
+            "title": "By Class",
+            "type": "array"
+          },
+          "by_origin": {
+            "$ref": "#/components/schemas/OriginTotals"
+          },
+          "by_split": {
+            "$ref": "#/components/schemas/SplitTotals"
+          },
+          "images": {
+            "description": "Output images (originals plus augmented copies)",
+            "title": "Images",
+            "type": "integer"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/SplitTotals",
+            "description": "Source images per split"
+          }
+        },
+        "required": [
+          "sources",
+          "images",
+          "by_split",
+          "by_origin",
+          "annotations",
+          "by_class"
+        ],
+        "title": "VersionStatsOut",
+        "type": "object"
+      },
+      "VerticalFlip": {
+        "additionalProperties": false,
+        "properties": {
+          "probability": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability",
+            "type": "number"
+          },
+          "type": {
+            "const": "vertical_flip",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "VerticalFlip",
         "type": "object"
       }
     },
@@ -1215,6 +2088,95 @@
         "summary": "Download the original image bytes (fallback)",
         "tags": [
           "images"
+        ]
+      }
+    },
+    "/api/images/{image_id}/split": {
+      "put": {
+        "operationId": "set_image_split",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Image Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageSplitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Assign an image to train, val or test (or clear it)",
+        "tags": [
+          "splits"
         ]
       }
     },
@@ -2014,6 +2976,170 @@
         ]
       }
     },
+    "/api/projects/{project_id}/splits": {
+      "get": {
+        "operationId": "get_split_counts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitCountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Count a project's images per split",
+        "tags": [
+          "splits"
+        ]
+      },
+      "put": {
+        "operationId": "assign_splits",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitAssignmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitCountsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    }
+                  ],
+                  "title": "Response 422 Assign Splits"
+                }
+              }
+            },
+            "description": "Malformed body, or an image id listed more than once"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Assign many images to splits in one request",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
     "/api/projects/{project_id}/uploads": {
       "post": {
         "description": "Declare up to 100 files (name, type, exact size) and receive one presigned PUT URL per file. `PUT` each file's bytes to its `url` with the returned headers (the length and type are signed, storage refuses anything else), then call `POST /projects/{project_id}/uploads/complete`. Nothing is an image of the project until `complete` has verified it; unfinished uploads are removed after `FREEFLOW_UPLOAD_TTL` seconds.",
@@ -2211,6 +3337,551 @@
         "summary": "Verify finished direct uploads and turn them into images",
         "tags": [
           "images"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/versions": {
+      "get": {
+        "operationId": "list_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VersionOut"
+                  },
+                  "title": "Response List Versions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List a project's dataset versions, newest first",
+        "tags": [
+          "versions"
+        ]
+      },
+      "post": {
+        "description": "Freezes the project's classes, images, boxes and train/val/test split (manual assignments are kept, the rest is filled by a seeded, class-stratified shuffle) and queues the build. Poll `GET /versions/{id}` until `status` is `ready`.",
+        "operationId": "create_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Undecodable request body, or the upload is not a valid image or zip"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too many versions of this project are still being built"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    }
+                  ],
+                  "title": "Response 422 Create Version"
+                }
+              }
+            },
+            "description": "Invalid config, or the project exceeds a configured limit"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Create a dataset version (built in the background)",
+        "tags": [
+          "versions"
+        ]
+      }
+    },
+    "/api/versions/{version_id}": {
+      "delete": {
+        "operationId": "delete_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "The version is being built right now"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Delete a version and its stored images",
+        "tags": [
+          "versions"
+        ]
+      },
+      "get": {
+        "operationId": "get_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Get a dataset version (status, progress, frozen config, stats)",
+        "tags": [
+          "versions"
+        ]
+      }
+    },
+    "/api/versions/{version_id}/export": {
+      "get": {
+        "description": "Reproducible: a version never changes, so the same version always gives the same archive. Unlike `GET /projects/{id}/export`, which exports the live, still-changing project, this one is safe to cite in an experiment.",
+        "operationId": "export_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "enum": [
+                "coco",
+                "yolo",
+                "voc"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Zip archive (streamed) with one folder per non-empty split",
+            "headers": {
+              "Content-Disposition": {
+                "description": "attachment; filename=version-<number>-<format>.zip",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "The version is not ready"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Export a ready version as a COCO, YOLO or VOC zip (split folders)",
+        "tags": [
+          "export"
+        ]
+      }
+    },
+    "/api/versions/{version_id}/images": {
+      "get": {
+        "operationId": "list_version_images",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "split",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "train",
+                    "val",
+                    "test"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Split"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionImagePageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token (or bad credentials)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Resource does not exist or belongs to another user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "The version is not ready"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Page through a ready version's images",
+        "tags": [
+          "versions"
         ]
       }
     },

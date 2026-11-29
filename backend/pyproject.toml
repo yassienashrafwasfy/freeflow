@@ -19,6 +19,8 @@ dependencies = [
   "email-validator>=2.3.0",
   "pyyaml>=6",
   "defusedxml>=0.7",
+  "albumentations>=2.0.8",
+  "numpy>=2",
 ]
 
 [dependency-groups]
@@ -77,7 +79,7 @@ plugins = ["pydantic.mypy"]
 mypy_path = "src:../tools"
 
 [[tool.mypy.overrides]]
-module = ["asyncpg"]
+module = ["asyncpg", "albumentations", "albumentations.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -95,6 +97,8 @@ markers = [
   "export: COCO/YOLO/VOC export scenarios",
   "importing: COCO/YOLO/VOC zip import scenarios",
   "uploads: presigned direct uploads, download URLs and thumbnails scenarios",
+  "splits: train/val/test assignment scenarios",
+  "versions: dataset version, augmentation and versioned export scenarios",
 ]
 
 [tool.coverage.run]

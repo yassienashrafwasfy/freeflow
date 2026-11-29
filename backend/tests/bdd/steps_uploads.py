@@ -161,17 +161,6 @@ def original_expires(world: World) -> None:
 # --- thumbnails ----------------------------------------------------------------------
 
 
-@given(parsers.parse('the project has an image "{name}" of {w:d}x{h:d}'))
-def project_has_image(world: World, name: str, w: int, h: int) -> None:
-    r = world.call(
-        "POST",
-        f"/api/projects/{world.project_id}/images",
-        files=[("files", (name, png_bytes(w, h), "image/png"))],
-    )
-    assert r.status_code == 201
-    world.image_ids[name] = world.last_image = r.json()[0]["id"]
-
-
 @given(parsers.parse('the stored bytes of "{name}" are corrupted'))
 def corrupt(world: World, name: str) -> None:
     async def key() -> str:

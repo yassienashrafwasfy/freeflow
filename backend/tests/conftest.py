@@ -21,7 +21,9 @@ from freeflow.storage import MemoryStorage
 # drive it explicitly. ``Settings(background_jobs=True)`` turns it on where wanted.
 os.environ["FREEFLOW_BACKGROUND_JOBS"] = "false"
 
-PG_HOST = "localhost:5433"
+
+# Override to use a private Postgres (e.g. a second checkout on localhost:5434).
+PG_HOST = os.environ.get("FREEFLOW_TEST_PG_HOST", "localhost:5433")
 ADMIN_DB = "freeflow"
 TEST_DB = f"postgresql+asyncpg://freeflow:freeflow@{PG_HOST}/{ADMIN_DB}"
 TEST_SECRET = "test-secret-test-secret-test-secret"

@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from hashlib import sha256
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 import boto3
@@ -58,6 +58,9 @@ class Storage(Protocol):
         self, key: str, content_type: str, size: int, expires: int
     ) -> PresignedPut:
         """URL that accepts exactly ``size`` bytes of ``content_type`` at ``key``."""
+
+    def delete_prefix(self, prefix: str) -> int:
+        """Delete every object whose key starts with ``prefix``; return how many."""
 
 
 class S3Storage:
@@ -117,6 +120,20 @@ class S3Storage:
                 Bucket=self._bucket,
                 Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True},
             )
+
+    def delete_prefix(self, prefix: str) -> int:
+        deleted = 0
+        pages = self._s3.get_paginator("list_objects_v2").paginate(
+            Bucket=self._bucket, Prefix=prefix
+        )
+        for page in pages:
+            keys: list[Any] = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+            if keys:  # at most 1000 per page, the delete_objects limit
+                self._s3.delete_objects(
+                    Bucket=self._bucket, Delete={"Objects": keys, "Quiet": True}
+                )
+                deleted += len(keys)
+        return deleted
 
     def presign_get(
         self, key: str, expires: int, content_type: str | None = None
@@ -190,6 +207,11 @@ class MemoryStorage:
         for key in keys:
             self._blobs.pop(key, None)
             self._types.pop(key, None)
+
+    def delete_prefix(self, prefix: str) -> int:
+        doomed = [k for k in self._blobs if k.startswith(prefix)]
+        self.delete(doomed)
+        return len(doomed)
 
     def keys(self) -> list[str]:
         return sorted(self._blobs)

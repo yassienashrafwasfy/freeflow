@@ -9,6 +9,7 @@ from typing import Any
 
 from pytest_bdd import given, parsers, then, when
 
+from tests.api.versions_support import textured_png
 from tests.bdd.world import World
 from tests.conftest import PASSWORD, png_bytes
 from tests.fixtures.datasets import LAYOUTS, zip_bytes
@@ -300,6 +301,35 @@ def intruder(world: World, email: str, what: str) -> None:
             f"/api/projects/{pid}/classes",
             {"json": {"name": "x"}},
         ),
+        "assign the image to a split": (
+            "PUT",
+            f"/api/images/{iid}/split",
+            {"json": {"split": "test"}},
+        ),
+        "bulk assign splits": (
+            "PUT",
+            f"/api/projects/{pid}/splits",
+            {"json": {"test": [iid]}},
+        ),
+        "read the split counts": ("GET", f"/api/projects/{pid}/splits", {}),
+        "create a version": (
+            "POST",
+            f"/api/projects/{pid}/versions",
+            {"json": {"name": "x"}},
+        ),
+        "list the versions": ("GET", f"/api/projects/{pid}/versions", {}),
+        "read the version": ("GET", f"/api/versions/{world.versions[-1]}", {}),
+        "list the version's images": (
+            "GET",
+            f"/api/versions/{world.versions[-1]}/images",
+            {},
+        ),
+        "export the version": (
+            "GET",
+            f"/api/versions/{world.versions[-1]}/export?format=coco",
+            {},
+        ),
+        "delete the version": ("DELETE", f"/api/versions/{world.versions[-1]}", {}),
     }
     method, url, kw = routes[what]
     world.call(method, url, who=email, **kw)
@@ -434,6 +464,12 @@ def _files(data: bytes) -> dict[str, bytes]:
     return {n: z.read(n) for n in z.namelist()}
 
 
+@then(parsers.parse('the export has a "{folder}" folder'))
+def export_has_folder(world: World, folder: str) -> None:
+    names = _files(world.exports[1])
+    assert any(n.startswith(f"{folder}/") for n in names), sorted(names)
+
+
 @then("the two exports contain identical files")
 def exports_match(world: World) -> None:
     first, second = (_files(d) for d in world.exports)
@@ -479,3 +515,206 @@ def problem_listed(world: World, text: str, file: str, location: str) -> None:
 @then(parsers.parse('the problems include "{text}" in "{file}"'))
 def problem_listed_for_file(world: World, text: str, file: str) -> None:
     problem_listed(world, text, file, "")
+
+
+# --- splits -----------------------------------------------------------------------
+
+
+@when(parsers.parse('I assign the image "{name}" to the split "{split}"'))
+def assign_split(world: World, name: str, split: str) -> None:
+    world.call(
+        "PUT", f"/api/images/{world.image_ids[name]}/split", json={"split": split}
+    )
+
+
+@when(parsers.parse('I clear the split of the image "{name}"'))
+def clear_split(world: World, name: str) -> None:
+    world.call(
+        "PUT", f"/api/images/{world.image_ids[name]}/split", json={"split": None}
+    )
+
+
+@when(
+    parsers.parse(
+        'I bulk assign "{a}" to train, "{b}" to val and "{c}" to test',
+    )
+)
+def bulk_assign(world: World, a: str, b: str, c: str) -> None:
+    ids = world.image_ids
+    world.call(
+        "PUT",
+        f"/api/projects/{world.project_id}/splits",
+        json={"train": [ids[a]], "val": [ids[b]], "test": [ids[c]]},
+    )
+
+
+@when(parsers.parse('I bulk assign "{name}" to train and to val'))
+def bulk_assign_twice(world: World, name: str) -> None:
+    i = world.image_ids[name]
+    world.call(
+        "PUT",
+        f"/api/projects/{world.project_id}/splits",
+        json={"train": [i], "val": [i]},
+    )
+
+
+@then(
+    parsers.parse(
+        "the split counts are train {t:d}, val {v:d}, test {e:d}, unassigned {u:d}"
+    )
+)
+def split_counts(world: World, t: int, v: int, e: int, u: int) -> None:
+    world.call("GET", f"/api/projects/{world.project_id}/splits")
+    assert world.resp.json() == {
+        "train": t,
+        "val": v,
+        "test": e,
+        "unassigned": u,
+        "total": t + v + e + u,
+    }
+
+
+def _split_of(world: World, name: str) -> str | None:
+    world.call("GET", f"/api/projects/{world.project_id}/images")
+    got: dict[str, str | None] = {i["filename"]: i["split"] for i in world.resp.json()}
+    return got[name]
+
+
+@then(parsers.parse('the split of "{name}" is "{split}"'))
+def split_is(world: World, name: str, split: str) -> None:
+    assert _split_of(world, name) == split
+
+
+@then(parsers.parse('the split of "{name}" is unassigned'))
+def split_is_unassigned(world: World, name: str) -> None:
+    assert _split_of(world, name) is None
+
+
+# --- dataset versions ---------------------------------------------------------------
+
+
+@given(parsers.parse("the project has {n:d} textured images with a box each"))
+def textured_images(world: World, n: int) -> None:
+    files = [("files", (f"t{i}.png", textured_png(i), "image/png")) for i in range(n)]
+    r = world.call("POST", f"/api/projects/{world.project_id}/images", files=files)
+    assert r.status_code == 201
+    class_id = next(iter(world.class_ids.values()))
+    for image in r.json():
+        world.image_ids[image["filename"]] = world.last_image = image["id"]
+        box = [{"class_id": class_id, "x": 8, "y": 6, "w": 20, "h": 16}]
+        world.call("PUT", f"/api/images/{image['id']}/annotations", json=box)
+
+
+@given("I have built a dataset version")
+def built_version(world: World) -> None:
+    create_version(world, "built", "{}")
+    world.build_versions()
+
+
+@when(parsers.parse('I create a version named "{name}" with config {config}'))
+def create_version(world: World, name: str, config: str) -> None:
+    body = {"name": name, **json.loads(config)}
+    world.call("POST", f"/api/projects/{world.project_id}/versions", json=body)
+    if world.resp.status_code == 202:
+        world.versions.append(world.resp.json()["id"])
+
+
+@when(parsers.parse('I create a version named "{name}"'))
+def create_default_version(world: World, name: str) -> None:
+    create_version(world, name, "{}")
+
+
+@when("the worker builds the queued versions")
+def run_worker(world: World) -> None:
+    world.build_versions()
+
+
+@when("I clear the boxes of every image")
+def clear_boxes(world: World) -> None:
+    for image_id in world.image_ids.values():
+        world.call("PUT", f"/api/images/{image_id}/annotations", json=[])
+
+
+@when("I delete the version")
+def delete_version(world: World) -> None:
+    world.call("DELETE", f"/api/versions/{world.versions[-1]}")
+
+
+@when(parsers.parse('I export the version as "{fmt}"'))
+def export_version(world: World, fmt: str) -> None:
+    world.call("GET", f"/api/versions/{world.versions[-1]}/export?format={fmt}")
+    world.exports = (world.exports[1], world.resp.content)  # the last two
+
+
+@when("I list the version's images")
+def list_version_images(world: World) -> None:
+    world.call("GET", f"/api/versions/{world.versions[-1]}/images?limit=1000")
+
+
+def _version(world: World, index: int = -1) -> dict[str, Any]:
+    r = world.call("GET", f"/api/versions/{world.versions[index]}")
+    assert r.status_code == 200
+    body: dict[str, Any] = r.json()
+    return body
+
+
+@then(parsers.parse('the version is "{status}"'))
+def version_status(world: World, status: str) -> None:
+    assert _version(world)["status"] == status
+
+
+@then(parsers.parse("the version is number {n:d}"))
+def version_number(world: World, n: int) -> None:
+    assert _version(world)["number"] == n
+
+
+@then(parsers.parse("the version holds {n:d} images"))
+def version_images_count(world: World, n: int) -> None:
+    assert _version(world)["stats"]["images"] == n
+
+
+@then(parsers.parse("the version holds {n:d} annotations"))
+def version_annotations_count(world: World, n: int) -> None:
+    assert _version(world)["stats"]["annotations"] == n
+
+
+@then(parsers.parse("the version has {n:d} {origin} images"))
+def version_origin_count(world: World, n: int, origin: str) -> None:
+    assert _version(world)["stats"]["by_origin"][origin] == n
+
+
+@then(parsers.parse("every image of the version is {w:d}x{h:d}"))
+def version_image_size(world: World, w: int, h: int) -> None:
+    world.call("GET", f"/api/versions/{world.versions[-1]}/images?limit=1000")
+    sizes = {(i["width"], i["height"]) for i in world.resp.json()["items"]}
+    assert sizes == {(w, h)}
+
+
+@then("augmented images appear only in the train split")
+def augmented_only_in_train(world: World) -> None:
+    world.call("GET", f"/api/versions/{world.versions[-1]}/images?limit=1000")
+    items = world.resp.json()["items"]
+    assert {i["split"] for i in items if i["origin"] != "original"} == {"train"}
+
+
+@then("the version records its seed")
+def version_seed(world: World) -> None:
+    seed = _version(world)["config"]["splits"]["seed"]
+    assert isinstance(seed, int)
+
+
+@then("the two versions have the same images in the same splits")
+def same_versions(world: World) -> None:
+    pages = []
+    for vid in world.versions[-2:]:
+        r = world.call("GET", f"/api/versions/{vid}/images?limit=1000")
+        pages.append(
+            [(i["source_image_id"], i["split"], i["origin"]) for i in r.json()["items"]]
+        )
+    assert pages[0] == pages[1] and pages[0]
+
+
+@then("the version no longer exists")
+def version_gone(world: World) -> None:
+    r = world.call("GET", f"/api/versions/{world.versions[-1]}")
+    assert r.status_code == 404

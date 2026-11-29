@@ -16,7 +16,9 @@ from freeflow.config import Settings
 from freeflow.db import Database
 from freeflow.jobs import BackgroundJobs
 from freeflow.schemas import HealthOut
+from freeflow.splits_api import router as splits_router
 from freeflow.storage import S3Storage, Storage
+from freeflow.versions_api import router as versions_router
 
 
 def _dumpable(value: object) -> bool:
@@ -98,6 +100,8 @@ def create_app(
     )
     app.add_exception_handler(RequestValidationError, _validation_handler)  # type: ignore[arg-type]
     app.include_router(router, prefix="/api")
+    app.include_router(splits_router, prefix="/api")
+    app.include_router(versions_router, prefix="/api")
 
     @app.get(
         "/healthz",

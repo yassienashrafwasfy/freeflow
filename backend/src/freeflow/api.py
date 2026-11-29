@@ -377,6 +377,7 @@ async def _image_outs(
             ImageRow.height,
             ImageRow.storage_key,
             ImageRow.thumbnail_status,
+            ImageRow.split,
             n_annotations,
         )
         .where(ImageRow.project_id == project_id)
@@ -394,6 +395,7 @@ async def _image_outs(
                 width=w,
                 height=h,
                 annotation_count=n,
+                split=split,
                 thumbnail_status=status,
                 thumbnail_url=(
                     storage.presign_get(
@@ -405,7 +407,7 @@ async def _image_outs(
                     else None
                 ),
             )
-            for id_, name, w, h, key, status, n in rows
+            for id_, name, w, h, key, status, split, n in rows
         ]
 
     return await asyncio.to_thread(build)
@@ -1127,6 +1129,7 @@ async def _persist_import(
                 width=i.width,
                 height=i.height,
                 content_hash=i.sha256,
+                split=i.split,  # from the train/val/test folder the image was in
             )
             for i in fresh
         ]

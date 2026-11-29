@@ -16,7 +16,7 @@ Feature: Labeling in the browser
   Scenario: A wrong password shows an error
     Given I open the app
     When I log in as "ann@x.co" with password "wrongwrong"
-    Then I see the error "401"
+    Then I see the error "Email or password is incorrect"
 
   # REQ: REQ-UI-001, REQ-PROJ-001
   Scenario: Creating a project

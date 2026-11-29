@@ -27,7 +27,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM python:3.12-slim-bookworm AS runtime
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH" FREEFLOW_STATIC_DIR=/app/static \
-    FREEFLOW_CREATE_SCHEMA=false
+    FREEFLOW_CREATE_SCHEMA=false \
+    NO_ALBUMENTATIONS_UPDATE=1
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
  && find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true

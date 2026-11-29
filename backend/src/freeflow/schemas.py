@@ -97,6 +97,7 @@ UploadContentType = Literal[
 ]
 # No path separators or control characters (and "." / ".." are rejected separately).
 _FILENAME = r"^[^\x00-\x1f\x7f/\\]+$"
+Split = Literal["train", "val", "test"]
 
 
 class ImageOut(BaseModel):
@@ -105,6 +106,7 @@ class ImageOut(BaseModel):
     width: int
     height: int
     annotation_count: int = 0
+    split: Split | None = None
     thumbnail_status: ThumbnailStatus = "pending"
     thumbnail_url: str | None = Field(
         default=None,

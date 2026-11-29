@@ -4,6 +4,8 @@
 # db has no host port and sits on the internal network only. minio is on internal (the app reaches it
 # as http://minio:9000) and on edge, because Docker cannot publish a port of a container that is
 # only on an internal network. See docs/architecture.md, "Object storage and the network".
+# The app also runs the in-process thumbnail worker. The separate "worker" service builds
+# dataset versions from a Postgres job table; it publishes nothing and is hardened like the app.
 services:
   db:
     image: postgres:16-alpine
@@ -69,6 +71,45 @@ services:
       timeout: 3s
       retries: 5
       start_period: 10s
+  worker:
+    build: .
+    # Same image as the app, different process. The app runs the migrations, so the
+    # worker starts only once the app (and with it the schema) is up.
+    entrypoint: ["python", "-m", "freeflow.worker"]
+    environment:
+      FREEFLOW_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      FREEFLOW_S3_ENDPOINT: http://minio:9000
+      FREEFLOW_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      FREEFLOW_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      FREEFLOW_S3_BUCKET: ${FREEFLOW_S3_BUCKET}
+      # Same settings as the app (the worker signs no URLs, but one environment avoids drift).
+      FREEFLOW_S3_PUBLIC_ENDPOINT: ${FREEFLOW_S3_PUBLIC_ENDPOINT:-http://127.0.0.1:9000}
+      FREEFLOW_JWT_SECRET: ${FREEFLOW_JWT_SECRET}
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp
+      NO_ALBUMENTATIONS_UPDATE: "1"
+    depends_on:
+      app: {condition: service_healthy}
+      db: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    networks: [internal]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    read_only: true
+    tmpfs: [/tmp]
+    user: "10001:10001"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 128
+    healthcheck:
+      # the worker touches this file every few seconds while its loop is alive
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.stat('/tmp/worker.alive').st_mtime < 30 else 1)"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
 networks:
   internal: {internal: true}
   edge: {}

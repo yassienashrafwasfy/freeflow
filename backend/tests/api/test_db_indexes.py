@@ -26,6 +26,20 @@ EXPECTED_INDEXES = {
     "ix_image_uploads_image_id": ("image_uploads", ["image_id"]),
     "ix_annotations_image_id_id": ("annotations", ["image_id", "id"]),
     "ix_annotations_class_id": ("annotations", ["class_id"]),
+    "ix_version_sources_version_id_id": ("version_sources", ["version_id", "id"]),
+    "ix_version_images_version_id_id": ("version_images", ["version_id", "id"]),
+    "ix_version_images_source_id": ("version_images", ["source_id"]),
+    "uq_version_images_version_id_storage_key": (
+        "version_images",
+        ["version_id", "storage_key"],
+    ),
+    "ix_version_annotations_image_id_id": (
+        "version_annotations",
+        ["version_image_id", "id"],
+    ),
+    "ix_version_annotations_class_id": ("version_annotations", ["class_id"]),
+    "ix_jobs_version_id": ("jobs", ["version_id"]),
+    "ix_jobs_status_run_after": ("jobs", ["status", "run_after"]),
 }
 BIG_TABLES = {"images", "annotations"}
 

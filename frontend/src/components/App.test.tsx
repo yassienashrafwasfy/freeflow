@@ -17,9 +17,10 @@ vi.mock("./Labeler", () => ({
 const a = vi.mocked(api);
 
 async function logIn(user: ReturnType<typeof userEvent.setup>, register = false) {
-  await user.type(screen.getByLabelText("email"), "me@x.co");
-  await user.type(screen.getByLabelText("password"), "password1");
-  await user.click(screen.getByRole("button", { name: register ? "Register" : "Log in" }));
+  if (register) await user.click(screen.getByRole("button", { name: "Create an account" }));
+  await user.type(screen.getByLabelText("Email"), "me@x.co");
+  await user.type(screen.getByLabelText("Password"), "password1");
+  await user.click(screen.getByRole("button", { name: register ? "Create Account" : "Log In" }));
 }
 
 describe("App", () => {
@@ -31,8 +32,8 @@ describe("App", () => {
     ]);
     const user = userEvent.setup();
     render(<App />);
-    expect(screen.getByRole("heading", { name: "freeflow" })).toBeInTheDocument();
-    expect(screen.getByLabelText("password")).toHaveAttribute("type", "password");
+    expect(screen.getByRole("heading", { name: "Log In to Freeflow" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await logIn(user);
     expect(a.login).toHaveBeenCalledWith("me@x.co", "password1");
@@ -47,7 +48,7 @@ describe("App", () => {
     const user = userEvent.setup();
     render(<App />);
     await logIn(user);
-    expect(await screen.findByRole("alert")).toHaveTextContent("bad credentials");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Email or password is incorrect");
     expect(a.projects).not.toHaveBeenCalled();
   });
 
@@ -68,7 +69,9 @@ describe("App", () => {
     const user = userEvent.setup();
     render(<App />);
     await logIn(user, true);
-    expect(await screen.findByRole("alert")).toHaveTextContent("409 exists");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "An account with this email already exists",
+    );
     expect(a.login).not.toHaveBeenCalled();
   });
 
